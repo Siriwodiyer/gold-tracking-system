@@ -56,6 +56,39 @@ function formatRecord(record) {
   };
 }
 
+async function extractBlockInfo(contract, receipt, batchId) {
+  let blockId = null;
+  let recordHash = null;
+
+  if (receipt && receipt.logs) {
+    for (const log of receipt.logs) {
+      try {
+        const parsed = contract.interface.parseLog(log);
+        if (parsed && parsed.name === "GoldBlockCreated") {
+          blockId = Number(parsed.args.blockId);
+          recordHash = parsed.args.recordHash;
+          break;
+        }
+      } catch (_) {}
+    }
+  }
+
+  if (!recordHash && batchId) {
+    try {
+      const latest = await contract.getLatestBlock(batchId);
+      blockId = Number(latest.blockId);
+      recordHash = latest.recordHash;
+    } catch (_) {}
+  }
+
+  return {
+    txHash: receipt.hash,
+    blockId,
+    recordHash,
+    hashId: recordHash
+  };
+}
+
 async function createMining(data) {
   const contract = await getContract();
   const tx = await contract.createMiningBlock(
@@ -66,7 +99,7 @@ async function createMining(data) {
     data.documentCID || ""
   );
   const receipt = await tx.wait();
-  return { txHash: receipt.hash };
+  return extractBlockInfo(contract, receipt, data.batchId);
 }
 
 async function createTransport(data) {
@@ -79,7 +112,7 @@ async function createTransport(data) {
     data.documentCID || ""
   );
   const receipt = await tx.wait();
-  return { txHash: receipt.hash };
+  return extractBlockInfo(contract, receipt, data.batchId);
 }
 
 async function createRefining(data) {
@@ -93,7 +126,7 @@ async function createRefining(data) {
     data.documentCID || ""
   );
   const receipt = await tx.wait();
-  return { txHash: receipt.hash };
+  return extractBlockInfo(contract, receipt, data.batchId);
 }
 
 async function createHallmarking(data) {
@@ -107,7 +140,7 @@ async function createHallmarking(data) {
     data.documentCID || ""
   );
   const receipt = await tx.wait();
-  return { txHash: receipt.hash };
+  return extractBlockInfo(contract, receipt, data.batchId);
 }
 
 async function createAgencyMelting(data) {
@@ -120,7 +153,7 @@ async function createAgencyMelting(data) {
     data.documentCID || ""
   );
   const receipt = await tx.wait();
-  return { txHash: receipt.hash };
+  return extractBlockInfo(contract, receipt, data.batchId);
 }
 
 async function createManufacturing(data) {
@@ -133,7 +166,7 @@ async function createManufacturing(data) {
     data.documentCID || ""
   );
   const receipt = await tx.wait();
-  return { txHash: receipt.hash };
+  return extractBlockInfo(contract, receipt, data.batchId);
 }
 
 async function createFinalVerification(data) {
@@ -146,7 +179,7 @@ async function createFinalVerification(data) {
     data.documentCID || ""
   );
   const receipt = await tx.wait();
-  return { txHash: receipt.hash };
+  return extractBlockInfo(contract, receipt, data.batchId);
 }
 
 async function getHistory(batchId) {

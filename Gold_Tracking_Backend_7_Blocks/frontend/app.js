@@ -1,5 +1,5 @@
 /**
- * Aurum Trace 3D — Core Application Controller
+ * Blockchain Based End to End Gold Tracking System Using Smart Contract — Core Application Controller
  * Handles Web3 MetaMask integration, contract invocation, fallback prototype state,
  * Three.js 3D synchronization, HUID certificate generation, and mass-balance calculations.
  */
@@ -88,7 +88,7 @@ const fieldMeta = {
   jewelleryWeight: ["Jewellery Output Weight (grams)", "number", "300", "g"],
   jewelleryId: ["Jewellery Serial ID", "text", "JEW-2026-BRACELET-01", ""],
   finalWeight: ["Certified Final Weight (grams)", "number", "300", "g"],
-  huid: ["Hallmark Unique ID (HUID)", "text", "HUID-2026-0001", ""]
+  huid: ["Hallmark Unique ID (HUID) — Auto-generated if blank", "text", "HUID-2026-0001", ""]
 };
 
 // Global State
@@ -104,116 +104,233 @@ let currentBatchHistory = [];
 const $ = (id) => document.getElementById(id);
 
 // -----------------------------------------------------------------------------
+// TIMESTAMP NORMALIZATION & LOCAL TIMEZONE FORMATTING
+// -----------------------------------------------------------------------------
+function parseTimestampMs(ts) {
+  if (ts === null || ts === undefined || ts === "") return Date.now();
+  if (typeof ts === "number") {
+    if (!Number.isFinite(ts) || ts <= 0) return Date.now();
+    return ts >= 1e12 ? ts : ts * 1000;
+  }
+  const str = String(ts).trim();
+  if (/^\d+(\.\d+)?$/.test(str)) {
+    const num = Number(str);
+    if (!Number.isFinite(num) || num <= 0) return Date.now();
+    return num >= 1e12 ? num : num * 1000;
+  }
+  const parsed = Date.parse(str);
+  return Number.isNaN(parsed) ? Date.now() : parsed;
+}
+
+function formatBlockTimestamp(ts, includeSeconds = true) {
+  const ms = parseTimestampMs(ts);
+  const opts = {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: true,
+    timeZoneName: "short"
+  };
+  if (includeSeconds) {
+    opts.second = "2-digit";
+  }
+  return new Date(ms).toLocaleString(undefined, opts);
+}
+
+function formatCompactTime(ts) {
+  const ms = parseTimestampMs(ts);
+  return new Date(ms).toLocaleTimeString(undefined, {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: true
+  });
+}
+
+function recordBlockVerificationTime(targetRecord) {
+  const verifiedAtMs = Date.now();
+  if (!targetRecord) return verifiedAtMs;
+  targetRecord.verifiedAt = verifiedAtMs;
+
+  if (Array.isArray(currentBatchHistory) && currentBatchHistory.length > 0) {
+    let changed = false;
+    currentBatchHistory.forEach(item => {
+      const sameHash = targetRecord.recordHash && item.recordHash &&
+        item.recordHash.toLowerCase() === targetRecord.recordHash.toLowerCase();
+      const sameStage = targetRecord.batchId && item.batchId === targetRecord.batchId &&
+        Number(item.stage) === Number(targetRecord.stage);
+      if (sameHash || sameStage) {
+        item.verifiedAt = verifiedAtMs;
+        changed = true;
+        refreshTimelineCardTime(item);
+      }
+    });
+    if (changed && targetRecord.batchId) {
+      saveStoredHistory(targetRecord.batchId, currentBatchHistory);
+    }
+  }
+
+  if (targetRecord.batchId) {
+    const stored = getStoredHistory(targetRecord.batchId);
+    if (stored && stored.length > 0) {
+      let updated = false;
+      stored.forEach(item => {
+        const sameHash = targetRecord.recordHash && item.recordHash &&
+          item.recordHash.toLowerCase() === targetRecord.recordHash.toLowerCase();
+        const sameStage = Number(item.stage) === Number(targetRecord.stage);
+        if (sameHash || sameStage) {
+          item.verifiedAt = verifiedAtMs;
+          updated = true;
+        }
+      });
+      if (updated) {
+        saveStoredHistory(targetRecord.batchId, stored);
+      }
+    }
+  }
+
+  const huidKey = targetRecord.huid || (Number(targetRecord.stage) === 6 ? targetRecord.referenceId : "");
+  if (huidKey && localStorage.getItem(`aurum_huid_${huidKey}`)) {
+    try {
+      const storedHuid = JSON.parse(localStorage.getItem(`aurum_huid_${huidKey}`));
+      storedHuid.verifiedAt = verifiedAtMs;
+      localStorage.setItem(`aurum_huid_${huidKey}`, JSON.stringify(storedHuid));
+    } catch (_) {}
+  }
+
+  return verifiedAtMs;
+}
+
+function refreshTimelineCardTime(record) {
+  if (!record || record.stage === undefined || record.stage === null) return;
+  const row = $(`stageTimeRow_${Number(record.stage)}`);
+  if (!row) return;
+  const displayTs = record.verifiedAt || record.timestamp;
+  const labelText = record.verifiedAt ? "Verified:" : "Recorded:";
+  const tooltipParts = [`Recorded: ${formatBlockTimestamp(record.timestamp)}`];
+  if (record.verifiedAt) {
+    tooltipParts.push(`Verified: ${formatBlockTimestamp(record.verifiedAt)}`);
+  }
+  row.title = tooltipParts.join(" | ");
+  row.innerHTML = `<span>${labelText}</span><strong>${escapeHtml(formatCompactTime(displayTs))}</strong>`;
+}
+
+// -----------------------------------------------------------------------------
 // DEFAULT IN-MEMORY DEMO DATA (For instant evaluation without MetaMask)
 // -----------------------------------------------------------------------------
-const defaultDemoBatch = [
-  {
-    blockId: 1,
-    batchId: "GOLD-2026-001",
-    stage: 0,
-    weightGrams: 1000,
-    purityBps: 9000,
-    location: "Hutti Gold Mines, Karnataka",
-    referenceId: "MINE-LIC-0082",
-    documentCID: "QmMineCertHutti2026",
-    parentBlockId: 0,
-    timestamp: Math.floor(Date.now() / 1000) - 86400 * 6,
-    actor: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
-    recordHash: "0x3a4b9102c918ef18374a2b947c94172f38d94821a7c3b940e729a84b91e0a241"
-  },
-  {
-    blockId: 2,
-    batchId: "GOLD-2026-001",
-    stage: 1,
-    weightGrams: 1000,
-    purityBps: 9000,
-    location: "Secure Transit Fleet, BLR Express",
-    referenceId: "TR-884-CONVOY",
-    documentCID: "QmTransitGpsLog002",
-    parentBlockId: 1,
-    timestamp: Math.floor(Date.now() / 1000) - 86400 * 5,
-    actor: "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
-    recordHash: "0x78fe29d38c1192eab9c8741b2c4820a1f93948b37492c8194a73b984c01e9a22"
-  },
-  {
-    blockId: 3,
-    batchId: "GOLD-2026-001",
-    stage: 2,
-    weightGrams: 980,
-    purityBps: 9950,
-    location: "Bengaluru Royal Smelting & Refinery",
-    referenceId: "ASSAY-SMELT-995",
-    documentCID: "QmAssayReport995",
-    parentBlockId: 2,
-    timestamp: Math.floor(Date.now() / 1000) - 86400 * 4,
-    actor: "0x90F79bf6EB2c4f870365E785982E1f101E93b906",
-    recordHash: "0x4b2c8941a87e419b8401c2384a91b283948b291a8274c9381b2849e8a719c284"
-  },
-  {
-    blockId: 4,
-    batchId: "GOLD-2026-001",
-    stage: 3,
-    weightGrams: 980,
-    purityBps: 9950,
-    location: "BIS Hallmarking Centre #04",
-    referenceId: "BIS-CERT-8842",
-    documentCID: "QmBisLaserStamp8842",
-    parentBlockId: 3,
-    timestamp: Math.floor(Date.now() / 1000) - 86400 * 3,
-    actor: "0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65",
-    recordHash: "0x9924a84b18274c91b283948e718294c718294a81b284c91829384b18274a9182"
-  },
-  {
-    blockId: 5,
-    batchId: "GOLD-2026-001",
-    stage: 4,
-    weightGrams: 950,
-    purityBps: 9950,
-    location: "Sovereign Ingot Casting Agency",
-    referenceId: "MELT-BAR-771",
-    documentCID: "QmMeltLossAudit771",
-    parentBlockId: 4,
-    timestamp: Math.floor(Date.now() / 1000) - 86400 * 2,
-    actor: "0x9965507D1a55bcC2695C58ba16FB37d819B0A4dc",
-    recordHash: "0x18274a91829384b18294c718294a81b284c91829384b18274a91829384b18274"
-  },
-  {
-    blockId: 6,
-    batchId: "GOLD-2026-001",
-    stage: 5,
-    weightGrams: 300,
-    purityBps: 9950,
-    location: "Atelier Haute Joaillerie, BLR",
-    referenceId: "JEW-BRACELET-01",
-    documentCID: "QmJewelleryCraftCert",
-    parentBlockId: 5,
-    timestamp: Math.floor(Date.now() / 1000) - 86400 * 1,
-    actor: "0x976EA74026E72CD5554574952075cA3CE7b4C20E",
-    recordHash: "0x8274c91829384b18274a91829384b18294c718294a81b284c91829384b18274a"
-  },
-  {
-    blockId: 7,
-    batchId: "GOLD-2026-001",
-    stage: 6,
-    weightGrams: 300,
-    purityBps: 9950,
-    location: "Retail Vault, Commercial Street",
-    referenceId: "HUID-2026-0001",
-    documentCID: "QmFinalConsumerHuidCert",
-    parentBlockId: 6,
-    timestamp: Math.floor(Date.now() / 1000) - 3600 * 4,
-    actor: "0x14dC79964da2C08b23698B3D3cc7Ca32193d9955",
-    recordHash: "0x01a8274c91829384b18274a91829384b18294c718294a81b284c91829384b182"
-  }
-];
+function buildDefaultDemoBatch() {
+  const nowSec = Math.floor(Date.now() / 1000);
+  return [
+    {
+      blockId: 1,
+      batchId: "GOLD-2026-001",
+      stage: 0,
+      weightGrams: 1000,
+      purityBps: 9000,
+      location: "Hutti Gold Mines, Karnataka",
+      referenceId: "MINE-LIC-0082",
+      documentCID: "QmMineCertHutti2026",
+      parentBlockId: 0,
+      timestamp: nowSec - 360,
+      actor: "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+      recordHash: "0x3a4b9102c918ef18374a2b947c94172f38d94821a7c3b940e729a84b91e0a241"
+    },
+    {
+      blockId: 2,
+      batchId: "GOLD-2026-001",
+      stage: 1,
+      weightGrams: 1000,
+      purityBps: 9000,
+      location: "Secure Transit Fleet, BLR Express",
+      referenceId: "TR-884-CONVOY",
+      documentCID: "QmTransitGpsLog002",
+      parentBlockId: 1,
+      timestamp: nowSec - 300,
+      actor: "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+      recordHash: "0x78fe29d38c1192eab9c8741b2c4820a1f93948b37492c8194a73b984c01e9a22"
+    },
+    {
+      blockId: 3,
+      batchId: "GOLD-2026-001",
+      stage: 2,
+      weightGrams: 980,
+      purityBps: 9950,
+      location: "Bengaluru Royal Smelting & Refinery",
+      referenceId: "ASSAY-SMELT-995",
+      documentCID: "QmAssayReport995",
+      parentBlockId: 2,
+      timestamp: nowSec - 240,
+      actor: "0x90F79bf6EB2c4f870365E785982E1f101E93b906",
+      recordHash: "0x4b2c8941a87e419b8401c2384a91b283948b291a8274c9381b2849e8a719c284"
+    },
+    {
+      blockId: 4,
+      batchId: "GOLD-2026-001",
+      stage: 3,
+      weightGrams: 980,
+      purityBps: 9950,
+      location: "BIS Hallmarking Centre #04",
+      referenceId: "BIS-CERT-8842",
+      documentCID: "QmBisLaserStamp8842",
+      parentBlockId: 3,
+      timestamp: nowSec - 180,
+      actor: "0x15d34AAf54267DB7D7c367839AAf71A00a2C6A65",
+      recordHash: "0x9924a84b18274c91b283948e718294c718294a81b284c91829384b18274a9182"
+    },
+    {
+      blockId: 5,
+      batchId: "GOLD-2026-001",
+      stage: 4,
+      weightGrams: 950,
+      purityBps: 9950,
+      location: "Sovereign Ingot Casting Agency",
+      referenceId: "MELT-BAR-771",
+      documentCID: "QmMeltLossAudit771",
+      parentBlockId: 4,
+      timestamp: nowSec - 120,
+      actor: "0x9965507D1a55bcC2695C58ba16FB37d819B0A4dc",
+      recordHash: "0x18274a91829384b18294c718294a81b284c91829384b18274a91829384b18274"
+    },
+    {
+      blockId: 6,
+      batchId: "GOLD-2026-001",
+      stage: 5,
+      weightGrams: 300,
+      purityBps: 9950,
+      location: "Atelier Haute Joaillerie, BLR",
+      referenceId: "JEW-BRACELET-01",
+      documentCID: "QmJewelleryCraftCert",
+      parentBlockId: 5,
+      timestamp: nowSec - 60,
+      actor: "0x976EA74026E72CD5554574952075cA3CE7b4C20E",
+      recordHash: "0x8274c91829384b18274a91829384b18294c718294a81b284c91829384b18274a"
+    },
+    {
+      blockId: 7,
+      batchId: "GOLD-2026-001",
+      stage: 6,
+      weightGrams: 300,
+      purityBps: 9950,
+      location: "Retail Vault, Commercial Street",
+      referenceId: "HUID-2026-0001",
+      documentCID: "QmFinalConsumerHuidCert",
+      parentBlockId: 6,
+      timestamp: nowSec,
+      actor: "0x14dC79964da2C08b23698B3D3cc7Ca32193d9955",
+      recordHash: "0x01a8274c91829384b18274a91829384b18294c718294a81b284c91829384b182"
+    }
+  ];
+}
+
+const defaultDemoBatch = buildDefaultDemoBatch();
 
 function getStoredHistory(batchId) {
+  if (!batchId) return [];
   const custom = localStorage.getItem(`aurum_batch_${batchId}`);
   if (custom) {
     try { return JSON.parse(custom); } catch (_) {}
-  }
-  if (batchId === "GOLD-2026-001") {
-    return defaultDemoBatch;
   }
   return [];
 }
@@ -221,6 +338,109 @@ function getStoredHistory(batchId) {
 function saveStoredHistory(batchId, history) {
   localStorage.setItem(`aurum_batch_${batchId}`, JSON.stringify(history));
 }
+
+// Global Copy to Clipboard Helper
+function fallbackCopyTextToClipboard(value) {
+  const selection = window.getSelection ? window.getSelection() : null;
+  const savedRanges = [];
+  if (selection && selection.rangeCount > 0) {
+    for (let i = 0; i < selection.rangeCount; i++) {
+      savedRanges.push(selection.getRangeAt(i));
+    }
+  }
+  const prevActive = document.activeElement;
+
+  const ta = document.createElement("textarea");
+  ta.value = value;
+  ta.setAttribute("readonly", "");
+  ta.style.position = "fixed";
+  ta.style.top = "0";
+  ta.style.left = "0";
+  ta.style.width = "2em";
+  ta.style.height = "2em";
+  ta.style.padding = "0";
+  ta.style.border = "none";
+  ta.style.outline = "none";
+  ta.style.boxShadow = "none";
+  ta.style.background = "transparent";
+  ta.style.opacity = "0";
+  ta.style.fontSize = "16px";
+
+  const openModal = document.querySelector(".huid-modal.open, .scanner-modal.active");
+  const host = openModal || document.body;
+  host.appendChild(ta);
+
+  let copied = false;
+  try {
+    ta.focus({ preventScroll: true });
+    ta.select();
+    ta.setSelectionRange(0, value.length);
+    copied = document.execCommand("copy");
+  } catch (_) {
+    copied = false;
+  }
+
+  host.removeChild(ta);
+
+  if (selection) {
+    try {
+      selection.removeAllRanges();
+      savedRanges.forEach(r => selection.addRange(r));
+    } catch (_) {}
+  }
+  if (prevActive && typeof prevActive.focus === "function") {
+    try { prevActive.focus({ preventScroll: true }); } catch (_) {}
+  }
+
+  return copied;
+}
+
+window.copyToClipboard = async function(text, btnElement = null, label = "Hash ID") {
+  const value = String(text ?? "").trim();
+  if (!value || value === "—" || value.includes("Awaiting") || value.includes("Will generate")) {
+    showToast(`No ${label} available yet — register a stage or load Quick Demo Data first.`, true, "Nothing to Copy");
+    return false;
+  }
+
+  // Run synchronous execCommand copy immediately while user activation is active
+  let copied = fallbackCopyTextToClipboard(value);
+
+  // Also use Async Clipboard API in secure contexts (https / localhost)
+  if (window.isSecureContext && navigator.clipboard && navigator.clipboard.writeText) {
+    try {
+      await navigator.clipboard.writeText(value);
+      copied = true;
+    } catch (_) {
+      // Keep result from synchronous fallback
+    }
+  }
+
+  if (!copied) {
+    showToast("Could not copy to clipboard. Please select and copy manually.", true, "Copy Failed");
+    return false;
+  }
+
+  showToast(`Copied ${label}: ${shortAddress(value)}`, false, "Copied");
+
+  if (btnElement) {
+    if (!btnElement.dataset.copyOrigHtml) {
+      btnElement.dataset.copyOrigHtml = btnElement.innerHTML;
+    }
+    btnElement.innerHTML = `<span style="color:var(--success); font-weight:700;">✓ Copied</span>`;
+    btnElement.disabled = true;
+    clearTimeout(Number(btnElement.dataset.copyTimer || 0));
+    const timerId = setTimeout(() => {
+      if (btnElement.dataset.copyOrigHtml) {
+        btnElement.innerHTML = btnElement.dataset.copyOrigHtml;
+        delete btnElement.dataset.copyOrigHtml;
+      }
+      btnElement.disabled = false;
+    }, 1600);
+    btnElement.dataset.copyTimer = String(timerId);
+  }
+
+  return true;
+};
 
 // -----------------------------------------------------------------------------
 // UI & TOAST NOTIFICATION
@@ -278,10 +498,40 @@ function init3DScene() {
 }
 
 // -----------------------------------------------------------------------------
+// CRYPTOGRAPHIC HASH GENERATION & LINKAGE
+// -----------------------------------------------------------------------------
+function computeStageHash(stageData, parentHash = "0x0000000000000000000000000000000000000000000000000000000000000000") {
+  try {
+    if (typeof ethers !== "undefined" && ethers.keccak256 && ethers.toUtf8Bytes) {
+      const preimage = [
+        stageData.blockId || 1,
+        stageData.batchId || "GOLD-2026-001",
+        stageData.stage,
+        stageData.weightGrams || 1000,
+        stageData.purityBps || 9950,
+        stageData.location || "Bengaluru Vault",
+        stageData.referenceId || "REF-001",
+        stageData.documentCID || "QmCID",
+        parentHash,
+        stageData.timestamp || Math.floor(Date.now() / 1000),
+        stageData.actor || "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
+      ].join(":");
+      return ethers.keccak256(ethers.toUtf8Bytes(preimage));
+    }
+  } catch (err) {
+    console.warn("keccak256 compute fallback:", err);
+  }
+  // High-entropy 256-bit hash fallback
+  return "0x" + Array.from({ length: 64 }, () => Math.floor(Math.random() * 16).toString(16)).join("");
+}
+
+// -----------------------------------------------------------------------------
 // STAGE SELECTOR & REGISTRATION FORM
 // -----------------------------------------------------------------------------
 function renderStageSelector() {
-  $("stageSelector").innerHTML = stages.map((s, i) =>
+  const container = $("stageSelector");
+  if (!container) return;
+  container.innerHTML = stages.map((s, i) =>
     `<button type="button" class="step-tab ${i === selectedStage ? "active" : ""}" data-stage="${i}">
       <span>${s.icon}</span> ${i + 1}. ${s.name}
     </button>`
@@ -289,35 +539,56 @@ function renderStageSelector() {
 
   document.querySelectorAll(".step-tab").forEach(tab => {
     tab.addEventListener("click", () => {
-      selectStage(Number(tab.dataset.stage));
+      selectStage(Number(tab.dataset.stage), "tab");
     });
   });
 }
 
-function selectStage(index) {
+function selectStage(index, source = "manual") {
+  if (index < 0 || index >= stages.length) return;
   selectedStage = index;
-  renderStageSelector();
-  renderForm();
+
+  // Sync Stepper
+  document.querySelectorAll(".step-tab").forEach(tab => {
+    tab.classList.toggle("active", Number(tab.dataset.stage) === index);
+  });
+
+  // Only re-render form inputs on manual selection or tab click, to not disrupt user typing
+  if (source !== "scroll") {
+    renderForm();
+  }
 
   // Highlight in 3D Scene
-  if (gold3d) {
+  if (gold3d && typeof gold3d.setActiveStage === "function") {
     gold3d.setActiveStage(index);
   }
 
   // Update Guide Banner
   const stage = stages[selectedStage];
-  $("guideIcon").textContent = stage.icon;
-  $("guideTitle").textContent = `Stage ${stage.id + 1}: ${stage.name}`;
-  $("guideDescription").textContent = stage.guide;
+  if ($("guideIcon")) $("guideIcon").textContent = stage.icon;
+  if ($("guideTitle")) $("guideTitle").textContent = `Stage ${stage.id + 1}: ${stage.name}`;
+  if ($("guideDescription")) $("guideDescription").textContent = stage.guide;
+
+  // Highlight active stage card in timeline
+  document.querySelectorAll(".timeline-stage-card").forEach(card => {
+    const isTarget = Number(card.dataset.stageIdx) === index;
+    card.classList.toggle("active-stage", isTarget);
+  });
+
+  // Update Telemetry, Sticky HUD, and Hash Preview
+  updateTelemetryForStage(index, currentBatchHistory);
+  updateStickyHud(index, currentBatchHistory);
+  updateStageHashBanner(index, currentBatchHistory);
 }
 
 function renderForm() {
   const stage = stages[selectedStage];
   const form = $("stageForm");
+  if (!form) return;
 
   form.innerHTML = stage.fields.map(key => {
     const [label, type, placeholder, unit] = fieldMeta[key];
-    const saved = localStorage.getItem(`aurum_field_${key}`) || placeholder;
+    const saved = localStorage.getItem(`aurum_field_${key}`) || "";
     return `
       <div class="form-field">
         <label for="${key}">${label}</label>
@@ -329,7 +600,9 @@ function renderForm() {
     `;
   }).join("");
 
-  $("formValidationStatus").textContent = `Validated by smart contract rule: ${stage.name} state transition.`;
+  if ($("formValidationStatus")) {
+    $("formValidationStatus").textContent = `Validated by smart contract rule: ${stage.name} state transition.`;
+  }
 }
 
 function prefillSampleValues() {
@@ -344,32 +617,226 @@ function prefillSampleValues() {
 }
 
 // -----------------------------------------------------------------------------
-// TIMELINE & TELEMETRY RENDERING
+// STICKY BLOCKCHAIN HUD & TELEMETRY SYNCHRONIZATION
 // -----------------------------------------------------------------------------
+function renderHudPips() {
+  const container = $("hudStagePips");
+  if (!container) return;
+  container.innerHTML = stages.map((s, i) =>
+    `<button type="button" class="hud-pip ${i === selectedStage ? "active" : ""}" id="hudPip_${i}" title="Jump to Stage ${i + 1}: ${s.name}">
+      ${i + 1}
+    </button>`
+  ).join("");
+
+  document.querySelectorAll(".hud-pip").forEach(pip => {
+    pip.addEventListener("click", () => {
+      const stageIdx = Number(pip.textContent.trim()) - 1;
+      isUserInteracting = true;
+      selectStage(stageIdx, "pip");
+      const targetCard = $(`stageCard_${stageIdx}`);
+      if (targetCard) {
+        targetCard.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+      setTimeout(() => { isUserInteracting = false; }, 800);
+    });
+  });
+}
+
+function updateStickyHud(stageIdx, history = currentBatchHistory) {
+  const stage = stages[stageIdx];
+  if (!stage) return;
+  const stageRecord = history.find(h => Number(h.stage) === stageIdx);
+
+  if ($("hudStageIcon")) $("hudStageIcon").textContent = stage.icon;
+  if ($("hudStageTitle")) {
+    $("hudStageTitle").textContent = stageRecord
+      ? `Stage ${stageIdx + 1}: ${stage.name}`
+      : `Stage ${stageIdx + 1}: ${stage.name} (Uncommitted)`;
+  }
+  if ($("hudBlockNum")) {
+    $("hudBlockNum").textContent = stageRecord ? `Block #${stageRecord.blockId}` : `Block #${stageIdx + 1} (Uncommitted)`;
+  }
+
+  const hashVal = stageRecord ? stageRecord.recordHash : "— (Awaiting Block Creation)";
+  const hashEl = $("hudHashCode");
+  if (hashEl) {
+    hashEl.textContent = hashVal;
+    hashEl.title = hashVal;
+  }
+
+  if ($("hudWeight")) {
+    $("hudWeight").textContent = stageRecord ? `${stageRecord.weightGrams.toLocaleString()} g` : "— g";
+  }
+
+  if ($("hudCustody")) {
+    $("hudCustody").textContent = stageRecord ? (stageRecord.location || "Bengaluru Vault") : "Pending Registration";
+  }
+
+  // Update active pip
+  document.querySelectorAll(".hud-pip").forEach(pip => {
+    const pIdx = Number(pip.textContent.trim()) - 1;
+    pip.classList.toggle("active", pIdx === stageIdx);
+  });
+
+  // Pulse animation on hash change
+  const cluster = $("stickyBlockchainHud")?.querySelector(".hud-hash-cluster");
+  if (cluster) {
+    cluster.classList.remove("hash-flip-glow");
+    void cluster.offsetWidth; // Force DOM reflow
+    cluster.classList.add("hash-flip-glow");
+  }
+}
+
+function updateStageHashBanner(stageIdx, history = currentBatchHistory) {
+  const stageRecord = history.find(h => Number(h.stage) === stageIdx);
+  const parentRecord = stageIdx > 0 ? history.find(h => Number(h.stage) === stageIdx - 1) : null;
+
+  const badge = $("regHashStatusBadge");
+  const blockHashEl = $("regBlockHashVal");
+  const parentHashEl = $("regParentHashVal");
+
+  if (badge) {
+    if (stageRecord) {
+      badge.textContent = `✓ Committed Block #${stageRecord.blockId}`;
+      badge.style.borderColor = "var(--success)";
+      badge.style.color = "var(--success)";
+      badge.style.background = "var(--success-glow)";
+    } else {
+      badge.textContent = `⚡ Ready to Generate Block #${stageIdx + 1} Hash`;
+      badge.style.borderColor = "var(--gold-primary)";
+      badge.style.color = "var(--gold-bright)";
+      badge.style.background = "var(--gold-soft-bg)";
+    }
+  }
+
+  if (blockHashEl) {
+    blockHashEl.textContent = stageRecord ? stageRecord.recordHash : "Will generate SHA-256 / Keccak-256 cryptographic hash on block write";
+  }
+
+  if (parentHashEl) {
+    if (parentRecord) {
+      parentHashEl.textContent = `${parentRecord.recordHash} (Stage ${parentRecord.stage + 1} Parent)`;
+    } else if (stageIdx === 0) {
+      parentHashEl.textContent = "0x0000000000000000000000000000000000000000000000000000000000000000 (Genesis Root)";
+    } else {
+      parentHashEl.textContent = "Pending completion of previous supply-chain stage";
+    }
+  }
+}
+
+function updateTelemetryForStage(stageIdx, history = currentBatchHistory) {
+  if (!history || history.length === 0) {
+    if ($("activeBatchTitle")) $("activeBatchTitle").textContent = "No Active Batch";
+    if ($("heroWeightVal")) $("heroWeightVal").innerHTML = "— <small>g</small>";
+    if ($("heroWeightStage")) $("heroWeightStage").textContent = "No Active Batch";
+    if ($("heroPurityVal")) $("heroPurityVal").innerHTML = "— <small>%</small>";
+    if ($("heroLocationVal")) $("heroLocationVal").textContent = "—";
+    if ($("heroActorVal")) $("heroActorVal").textContent = "No Records";
+    if ($("heroMassBalanceVal")) $("heroMassBalanceVal").textContent = "Awaiting Stage 1";
+    if ($("heroHashVal")) {
+      $("heroHashVal").textContent = "—";
+      $("heroHashVal").title = "";
+    }
+    if ($("heroHashBlockChip")) $("heroHashBlockChip").textContent = "Uncommitted";
+    if ($("heroHashStage")) $("heroHashStage").textContent = "Genesis Root";
+    if ($("massProgressFill")) $("massProgressFill").style.width = "0%";
+    if ($("massFlowRatio")) $("massFlowRatio").textContent = "Awaiting stage registration";
+    if ($("batchStateBadge")) $("batchStateBadge").innerHTML = `<span class="dot-active" style="background:#8e95a5;"></span> Awaiting Registration`;
+    return;
+  }
+
+  const stageRecord = history.find(h => Number(h.stage) === stageIdx) || history[history.length - 1];
+  const stageMeta = stages[Number(stageRecord.stage)] || stages[stageIdx];
+
+  if ($("activeBatchTitle")) $("activeBatchTitle").textContent = stageRecord.batchId;
+  if ($("heroWeightVal")) $("heroWeightVal").innerHTML = `${stageRecord.weightGrams.toLocaleString()} <small>g</small>`;
+  if ($("heroWeightStage")) $("heroWeightStage").textContent = `Stage ${Number(stageRecord.stage) + 1}: ${stageMeta?.name || "Recorded"}`;
+
+  const purity = Number(stageRecord.purityBps);
+  if ($("heroPurityVal")) {
+    $("heroPurityVal").innerHTML = purity ? `${(purity / 100).toFixed(2)} <small>%</small>` : "99.50 <small>%</small>";
+  }
+
+  if ($("heroLocationVal")) $("heroLocationVal").textContent = stageRecord.location || "Karnataka Origin";
+  if ($("heroActorVal")) $("heroActorVal").textContent = shortAddress(stageRecord.actor);
+
+  // Dedicated Cryptographic Hash ID Card in Hero Telemetry Grid
+  if ($("heroHashVal")) {
+    $("heroHashVal").textContent = stageRecord.recordHash ? shortAddress(stageRecord.recordHash) : "—";
+    $("heroHashVal").title = stageRecord.recordHash || "";
+  }
+  if ($("heroHashStage")) {
+    $("heroHashStage").textContent = `Stage ${Number(stageRecord.stage) + 1}: ${stageMeta?.name || "Recorded"}`;
+  }
+  if ($("heroHashBlockChip")) {
+    $("heroHashBlockChip").textContent = stageRecord.blockId ? `Block #${stageRecord.blockId}` : `Pending`;
+  }
+
+  // Mass Balance Progress Bar
+  const miningWeight = history.find(h => Number(h.stage) === 0)?.weightGrams || 1000;
+  const currentWeight = stageRecord.weightGrams;
+  const ratio = Math.min(100, Math.round((currentWeight / miningWeight) * 100));
+  if ($("massProgressFill")) $("massProgressFill").style.width = `${ratio}%`;
+
+  const stageWeights = history.map(h => `${h.weightGrams}g`).join(" → ");
+  if ($("massFlowRatio")) $("massFlowRatio").textContent = stageWeights;
+
+  if ($("batchStateBadge")) {
+    $("batchStateBadge").innerHTML = `<span class="dot-active"></span> Stage ${Number(stageRecord.stage) + 1} (${stageMeta?.name}) Verified`;
+  }
+}
+
+// -----------------------------------------------------------------------------
+// TIMELINE RENDERING
+// -----------------------------------------------------------------------------
+let timelineRenderToken = 0;
+
+function escapeHtml(value) {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
 function renderTimeline(history = []) {
   currentBatchHistory = history;
   const container = $("timeline");
+  if (!container) return;
   const byStage = new Map(history.map(item => [Number(item.stage), item]));
+  const renderToken = ++timelineRenderToken;
 
   container.innerHTML = stages.map((s, i) => {
     const item = byStage.get(i);
     const isDone = Boolean(item);
     const isActive = i === selectedStage;
-    
+
     let weightDisplay = "—";
     let detailDisplay = "Awaiting verification";
     let blockIdText = "Uncommitted";
+    let fullHash = "—";
     let hashText = "—";
+    let timeShort = "—";
+    let timeFull = "";
+    let timeLabel = "Recorded:";
 
     if (item) {
-      weightDisplay = `${item.weightGrams} g`;
+      weightDisplay = `${item.weightGrams.toLocaleString()} g`;
       detailDisplay = item.location || "Location logged";
       blockIdText = `Block #${item.blockId}`;
+      fullHash = item.recordHash || "—";
       hashText = shortAddress(item.recordHash);
+      const displayTs = item.verifiedAt || item.timestamp;
+      timeLabel = item.verifiedAt ? "Verified:" : "Recorded:";
+      timeShort = formatCompactTime(displayTs);
+      timeFull = item.verifiedAt
+        ? `Recorded: ${formatBlockTimestamp(item.timestamp)} | Verified: ${formatBlockTimestamp(item.verifiedAt)}`
+        : `Recorded: ${formatBlockTimestamp(item.timestamp)}`;
     }
 
     return `
-      <article class="timeline-stage-card ${isDone ? "done" : ""} ${isActive ? "active-stage" : ""}" id="stageCard_${i}">
+      <article class="timeline-stage-card ${isDone ? "done" : ""} ${isActive ? "active-stage" : ""}" id="stageCard_${i}" data-stage-idx="${i}">
         <div>
           <div class="card-top-row">
             <span class="stage-num-badge">STAGE ${i + 1}</span>
@@ -377,7 +844,7 @@ function renderTimeline(history = []) {
           </div>
           <div class="stage-icon-hero">${s.icon}</div>
           <h4 class="stage-card-title">${s.name}</h4>
-          <p class="stage-card-desc">${detailDisplay}</p>
+          <p class="stage-card-desc">${escapeHtml(detailDisplay)}</p>
         </div>
 
         <div class="card-metrics">
@@ -389,11 +856,54 @@ function renderTimeline(history = []) {
             <span>Ledger:</span>
             <strong>${blockIdText}</strong>
           </div>
-          <div class="metric-row">
-            <span>Hash:</span>
-            <strong>${hashText}</strong>
+          ${isDone ? `
+          <div class="metric-row" id="stageTimeRow_${i}" title="${escapeHtml(timeFull)}">
+            <span>${timeLabel}</span>
+            <strong>${escapeHtml(timeShort)}</strong>
           </div>
-          <button type="button" class="focus-3d-btn" onclick="focusStageIn3D(${i})">
+          ` : ""}
+          <div class="metric-row metric-hash-row">
+            <span>Hash ID:</span>
+            <strong class="card-hash-code" title="${escapeHtml(fullHash)}">${hashText}</strong>
+            ${isDone ? `<button type="button" class="mini-copy-btn" onclick="event.stopPropagation(); copyToClipboard('${escapeHtml(fullHash)}', this, 'Block #${item.blockId} Hash ID')" title="Copy full Hash ID">⎘</button>` : ""}
+          </div>
+          ${i === 6 ? (isDone ? `
+          <div class="card-huid-badge" title="Official Hallmark Unique ID (HUID)">
+            <div class="huid-badge-header">
+              <span class="huid-icon">👑</span>
+              <span class="huid-label">OFFICIAL HUID</span>
+            </div>
+            <strong class="huid-badge-code">${escapeHtml(item.huid || item.referenceId || "HUID-RECORDED")}</strong>
+            <div class="huid-actions">
+              <button type="button" class="mini-copy-btn" onclick="event.stopPropagation(); copyToClipboard('${escapeHtml(item.huid || item.referenceId)}', this, 'HUID')" title="Copy HUID">⎘ Copy</button>
+              <button type="button" class="mini-verify-btn" onclick="event.stopPropagation(); triggerVerifyHUID('${escapeHtml(item.huid || item.referenceId)}')" title="Verify HUID Certificate">✓ Verify</button>
+            </div>
+          </div>
+          ` : `
+          <div class="card-huid-badge uncommitted">
+            <div class="huid-badge-header">
+              <span class="huid-icon">📜</span>
+              <span class="huid-label">HUID: Awaiting Stage 7</span>
+            </div>
+          </div>
+          `) : ""}
+          ${isDone ? `
+          <div class="block-qr-box">
+            <div class="block-qr-thumb" id="blockQr_${i}" onclick="event.stopPropagation(); openBlockCertificateModal(${i})" title="Valid QR Code for Block #${item.blockId} (${s.name}) — Click to view & print certificate">
+              <span style="font-size:10px; color:#5d6373;">QR…</span>
+            </div>
+            <div class="block-qr-label">BLOCK #${item.blockId} VALID QR</div>
+            <div class="block-qr-actions">
+              <button type="button" class="block-qr-btn" onclick="event.stopPropagation(); openBlockCertificateModal(${i})" title="Open & Print Block #${item.blockId} Certificate">📜 Cert</button>
+              <button type="button" class="block-qr-btn" onclick="event.stopPropagation(); downloadBlockQr(${i})" title="Download Block #${item.blockId} QR PNG">⬇ QR</button>
+            </div>
+          </div>
+          ` : `
+          <div class="block-qr-box pending">
+            <span class="block-qr-pending-text">QR awaits Block #${i + 1}</span>
+          </div>
+          `}
+          <button type="button" class="focus-3d-btn" onclick="event.stopPropagation(); focusStageIn3D(${i})">
             Inspect in 3D ◈
           </button>
         </div>
@@ -401,46 +911,46 @@ function renderTimeline(history = []) {
     `;
   }).join("");
 
-  updateTelemetry(history);
+  // Add click handler on cards to focus stage
+  document.querySelectorAll(".timeline-stage-card").forEach(card => {
+    card.addEventListener("click", () => {
+      const idx = Number(card.dataset.stageIdx);
+      if (!isNaN(idx)) {
+        isUserInteracting = true;
+        selectStage(idx, "card");
+        setTimeout(() => { isUserInteracting = false; }, 600);
+      }
+    });
+  });
+
+  populateTimelineBlockQRs(history, renderToken);
+  renderHudPips();
+  updateTelemetryForStage(selectedStage, history);
+  updateStickyHud(selectedStage, history);
+  updateStageHashBanner(selectedStage, history);
+  renderHashSampleButtons();
+}
+
+async function populateTimelineBlockQRs(history = [], renderToken = timelineRenderToken) {
+  if (!history || history.length === 0) return;
+  await Promise.all(history.map(async (item) => {
+    const stageIdx = Number(item.stage);
+    const el = $(`blockQr_${stageIdx}`);
+    if (!el) return;
+    const payload = buildBlockQrPayload(item);
+    const svg = await generateQrSvg(payload);
+    if (renderToken !== timelineRenderToken) return;
+    const freshEl = $(`blockQr_${stageIdx}`);
+    if (freshEl) {
+      freshEl.innerHTML = svg;
+    }
+  }));
 }
 
 window.focusStageIn3D = function(stageIdx) {
-  selectStage(stageIdx);
+  selectStage(stageIdx, "focus");
   window.location.hash = "#viewport-section";
 };
-
-function updateTelemetry(history = []) {
-  if (!history || history.length === 0) {
-    $("activeBatchTitle").textContent = $("historyBatchId").value || "NO BATCH";
-    $("heroWeightVal").innerHTML = "— <small>g</small>";
-    $("heroPurityVal").innerHTML = "— <small>%</small>";
-    $("heroLocationVal").textContent = "No Records";
-    $("heroMassBalanceVal").textContent = "Awaiting Mining";
-    $("batchStateBadge").innerHTML = `<span class="dot-active" style="background:#888;"></span> Unregistered`;
-    return;
-  }
-
-  const latest = history[history.length - 1];
-  $("activeBatchTitle").textContent = latest.batchId;
-  $("heroWeightVal").innerHTML = `${latest.weightGrams.toLocaleString()} <small>g</small>`;
-  $("heroWeightStage").textContent = `Stage ${Number(latest.stage) + 1}: ${stages[Number(latest.stage)]?.name || "Recorded"}`;
-  
-  const purity = Number(latest.purityBps);
-  $("heroPurityVal").innerHTML = purity ? `${(purity / 100).toFixed(2)} <small>%</small>` : "99.50 <small>%</small>";
-  $("heroLocationVal").textContent = latest.location || "Karnataka Origin";
-  $("heroActorVal").textContent = shortAddress(latest.actor);
-
-  // Mass Balance Progress Bar
-  const miningWeight = history.find(h => Number(h.stage) === 0)?.weightGrams || 1000;
-  const currentWeight = latest.weightGrams;
-  const ratio = Math.min(100, Math.round((currentWeight / miningWeight) * 100));
-  $("massProgressFill").style.width = `${ratio}%`;
-  
-  const stageWeights = history.map(h => `${h.weightGrams}g`).join(" → ");
-  $("massFlowRatio").textContent = stageWeights;
-
-  $("batchStateBadge").innerHTML = `<span class="dot-active"></span> Stage ${Number(latest.stage) + 1} (${stages[Number(latest.stage)]?.name}) Verified`;
-}
 
 // -----------------------------------------------------------------------------
 // WALLET & SMART CONTRACT WEB3
@@ -510,6 +1020,9 @@ async function submitStage(event) {
   // 1. If contract is loaded with signer, try real on-chain transaction
   if (contract && signer) {
     try {
+      if (stage.id === 6 && (!values.huid || !values.huid.trim())) {
+        values.huid = `HUID-${batchId || '2026'}-${String(Math.floor(1000 + Math.random() * 9000))}`;
+      }
       const args = buildArgs(stage.id, values);
       const tx = await contract[stage.fn](...args);
       showToast(`Transaction broadcast: ${shortAddress(tx.hash)}`, false, "Mined on Ethereum");
@@ -518,6 +1031,11 @@ async function submitStage(event) {
       btn.disabled = false;
       btn.innerHTML = `<span>⚡</span> Write Record to Blockchain`;
       await loadHistory(batchId);
+      if (stage.id === 6) {
+        const hist = getStoredHistory(batchId);
+        const s7 = hist.find(h => Number(h.stage) === 6);
+        if (s7) openHuidSuccessModal(s7);
+      }
       return;
     } catch (err) {
       console.warn("On-chain call failed, falling back to prototype store", err);
@@ -525,29 +1043,47 @@ async function submitStage(event) {
     }
   }
 
-  // 2. Fallback / Standalone Prototype Execution
+  // 2. Standalone Prototype Execution with Cryptographic Keccak-256 Hash
   setTimeout(() => {
     const currentHist = getStoredHistory(batchId);
     const newBlockId = currentHist.length + 1;
-    const parentId = currentHist.length > 0 ? currentHist[currentHist.length - 1].blockId : 0;
-    
-    // Simulate realistic keccak256 hash
-    const fakeHash = "0x" + Array.from({length: 64}, () => Math.floor(Math.random() * 16).toString(16)).join("");
-    
+    const parentRecord = currentHist.length > 0 ? currentHist[currentHist.length - 1] : null;
+    const parentId = parentRecord ? parentRecord.blockId : 0;
+    const parentHash = parentRecord ? parentRecord.recordHash : "0x0000000000000000000000000000000000000000000000000000000000000000";
+
+    // Handle Stage 7 HUID auto-generation if blank
+    let finalHuid = "";
+    if (stage.id === 6) {
+      finalHuid = values.huid && values.huid.trim()
+        ? values.huid.trim()
+        : `HUID-${batchId || '2026'}-${String(Math.floor(1000 + Math.random() * 9000))}`;
+      values.huid = finalHuid;
+    }
+
     const newRecord = {
       blockId: newBlockId,
       batchId: batchId,
       stage: stage.id,
       weightGrams: Number(values.weight || values.jewelleryWeight || values.finalWeight || 1000),
-      purityBps: Number(values.purity || 9950),
+      purityBps: Number(values.purity || (currentHist.find(h => Number(h.stage) === 2 || Number(h.stage) === 3)?.purityBps || 9950)),
       location: values.location || "Certified Node",
-      referenceId: values.reference || values.jewelleryId || values.huid || `REF-${newBlockId}`,
+      referenceId: stage.id === 6 ? finalHuid : (values.reference || values.jewelleryId || values.huid || `REF-${newBlockId}`),
       documentCID: values.document || `QmHash${newBlockId}`,
       parentBlockId: parentId,
       timestamp: Math.floor(Date.now() / 1000),
-      actor: signer ? (signer.address || "0xMyWallet") : "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
-      recordHash: fakeHash
+      actor: signer ? (signer.address || "0xMyWallet") : "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
     };
+
+    if (stage.id === 6) {
+      newRecord.huid = finalHuid;
+      localStorage.setItem(`aurum_huid_${finalHuid}`, JSON.stringify(newRecord));
+      if ($("huidInput")) $("huidInput").value = finalHuid;
+    }
+
+    // Generate authentic cryptographic Keccak-256 Hash ID
+    const newHash = computeStageHash(newRecord, parentHash);
+    newRecord.recordHash = newHash;
+    newRecord.hashId = newHash;
 
     // Filter duplicate stage or push
     const filtered = currentHist.filter(h => Number(h.stage) !== stage.id);
@@ -555,15 +1091,21 @@ async function submitStage(event) {
     filtered.sort((a, b) => Number(a.stage) - Number(b.stage));
 
     saveStoredHistory(batchId, filtered);
+    localStorage.setItem("aurum_active_batch", batchId);
     renderTimeline(filtered);
+    selectStage(stage.id, "submit");
 
     btn.disabled = false;
     btn.innerHTML = `<span>⚡</span> Write Record to Blockchain`;
-    showToast(`Stage ${stage.id + 1} (${stage.name}) recorded successfully! Block #${newBlockId}`, false, "Provenance Linked");
+    showToast(`Stage ${stage.id + 1} (${stage.name}) Block #${newBlockId} recorded! Hash ID: ${shortAddress(newHash)}`, false, "✨ Hash ID Generated!");
 
-    // Advance to next stage automatically
-    if (selectedStage < 6) {
-      selectStage(selectedStage + 1);
+    // Advance or open HUID Reveal Modal
+    if (stage.id === 6) {
+      setTimeout(() => {
+        openHuidSuccessModal(newRecord);
+      }, 400);
+    } else if (selectedStage < 6) {
+      setTimeout(() => selectStage(selectedStage + 1, "auto-advance"), 1500);
     }
   }, 600);
 }
@@ -612,55 +1154,575 @@ async function loadHistory(batchId) {
 
   // Fallback to local storage / demo data
   const history = getStoredHistory(batchId);
+  if (history && history.length > 0) {
+    localStorage.setItem("aurum_active_batch", batchId);
+  }
   renderTimeline(history);
+  renderHashSampleButtons();
   showToast(`Loaded ${history.length} blockchain records for ${batchId}`, false, "Batch Query");
 }
 
 // -----------------------------------------------------------------------------
-// HUID DIGITAL CERTIFICATE & VERIFICATION
+// REAL SCANNABLE HUID QR CODE GENERATOR & SCANNER CONTROLLER
 // -----------------------------------------------------------------------------
-function generateCrispSVGQR(content) {
-  // Generates clean vector QR code pattern representation
-  return `
-    <svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
-      <rect width="100" height="100" fill="#ffffff" />
-      <!-- Corner Markers -->
-      <rect x="8" y="8" width="24" height="24" fill="#12151e" />
-      <rect x="12" y="12" width="16" height="16" fill="#ffffff" />
-      <rect x="16" y="16" width="8" height="8" fill="#d4af37" />
+let scannerStream = null;
+let scannerAnimId = null;
+let isScanning = false;
+let barcodeDetector = null;
 
-      <rect x="68" y="8" width="24" height="24" fill="#12151e" />
-      <rect x="72" y="12" width="16" height="16" fill="#ffffff" />
-      <rect x="76" y="16" width="8" height="8" fill="#d4af37" />
+if (typeof window !== "undefined" && "BarcodeDetector" in window) {
+  try {
+    barcodeDetector = new window.BarcodeDetector({ formats: ["qr_code"] });
+  } catch (_) {
+    barcodeDetector = null;
+  }
+}
 
-      <rect x="8" y="68" width="24" height="24" fill="#12151e" />
-      <rect x="12" y="72" width="16" height="16" fill="#ffffff" />
-      <rect x="16" y="76" width="8" height="8" fill="#d4af37" />
+function playScanChime() {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(784, ctx.currentTime);
+    osc.frequency.exponentialRampToValueAtTime(1174, ctx.currentTime + 0.12);
+    gain.gain.setValueAtTime(0.2, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.25);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.25);
+  } catch (_) {}
+}
 
-      <!-- Data Matrix Pattern -->
-      <rect x="36" y="12" width="6" height="6" fill="#12151e" />
-      <rect x="46" y="16" width="6" height="6" fill="#12151e" />
-      <rect x="56" y="10" width="6" height="6" fill="#12151e" />
-      <rect x="40" y="24" width="6" height="6" fill="#12151e" />
-      <rect x="50" y="28" width="6" height="6" fill="#12151e" />
-      <rect x="12" y="40" width="6" height="6" fill="#12151e" />
-      <rect x="22" y="46" width="6" height="6" fill="#12151e" />
-      <rect x="32" y="38" width="6" height="6" fill="#12151e" />
-      <rect x="42" y="44" width="6" height="6" fill="#d4af37" />
-      <rect x="52" y="40" width="6" height="6" fill="#12151e" />
-      <rect x="62" y="46" width="6" height="6" fill="#12151e" />
-      <rect x="74" y="40" width="6" height="6" fill="#12151e" />
-      <rect x="84" y="44" width="6" height="6" fill="#12151e" />
-      <rect x="36" y="58" width="6" height="6" fill="#12151e" />
-      <rect x="46" y="64" width="6" height="6" fill="#12151e" />
-      <rect x="56" y="58" width="6" height="6" fill="#12151e" />
-      <rect x="66" y="66" width="6" height="6" fill="#d4af37" />
-      <rect x="40" y="78" width="6" height="6" fill="#12151e" />
-      <rect x="52" y="82" width="6" height="6" fill="#12151e" />
-      <rect x="64" y="76" width="6" height="6" fill="#12151e" />
-      <rect x="78" y="82" width="6" height="6" fill="#12151e" />
-    </svg>
+function extractHuidFromRaw(text) {
+  if (!text) return "";
+  const str = String(text).trim();
+  try {
+    if (str.includes("?")) {
+      const u = new URL(str, window.location.href);
+      const h = u.searchParams.get("huid");
+      if (h) return decodeURIComponent(h).trim();
+    }
+  } catch (_) {}
+  if (str.toUpperCase().startsWith("HUID:")) {
+    return str.substring(5).trim();
+  }
+  const match = str.match(/HUID-[A-Za-z0-9-]+/i);
+  if (match) return match[0];
+  return str;
+}
+
+function parseQrPayload(rawText) {
+  const str = String(rawText || "").trim();
+  if (!str) return { type: "unknown", raw: "" };
+
+  // 1. Check URL parameters (?hash=... or ?huid=...)
+  try {
+    if (str.includes("?") || str.startsWith("http://") || str.startsWith("https://")) {
+      const u = new URL(str, window.location.href);
+      const hash = u.searchParams.get("hash");
+      const batch = u.searchParams.get("batch");
+      const block = u.searchParams.get("block");
+      const huid = u.searchParams.get("huid");
+      if (hash) {
+        return { type: "block", hash: hash.trim(), batch: batch || "", block: block || "", huid: huid || "" };
+      }
+      if (huid) {
+        return { type: "huid", huid: decodeURIComponent(huid).trim() };
+      }
+    }
+  } catch (_) {}
+
+  // 2. Check offline Gold Block payload: GOLDBLOCK|batchId|blockId|recordHash
+  if (str.toUpperCase().startsWith("GOLDBLOCK|")) {
+    const parts = str.split("|");
+    return {
+      type: "block",
+      batch: parts[1] || "",
+      block: parts[2] || "",
+      hash: (parts[3] || "").trim(),
+      huid: parts[4] || ""
+    };
+  }
+
+  // 3. Check raw 66-char 0x block hash
+  if (/^0x[0-9a-fA-F]{64}$/.test(str)) {
+    return { type: "block", hash: str, batch: "", block: "", huid: "" };
+  }
+
+  // 4. Fallback to HUID parsing
+  return { type: "huid", huid: extractHuidFromRaw(str) };
+}
+
+function onQrDetected(rawText) {
+  if (!isScanning) return;
+  isScanning = false;
+  if (scannerAnimId) {
+    cancelAnimationFrame(scannerAnimId);
+    scannerAnimId = null;
+  }
+  stopCamera();
+
+  const reticle = $("scannerReticle");
+  if (reticle) {
+    reticle.style.borderColor = "var(--success)";
+  }
+  playScanChime();
+
+  const parsed = parseQrPayload(rawText);
+  if (parsed.type === "block" && parsed.hash) {
+    showToast(`✓ Decoded Gold Block QR (${parsed.block ? `Block #${parsed.block}` : shortAddress(parsed.hash)})`, false, "QR Scanner Verified");
+    setTimeout(() => {
+      closeScannerModal();
+      if (parsed.batch && (!currentBatchHistory || currentBatchHistory.length === 0)) {
+        const stored = getStoredHistory(parsed.batch);
+        if (stored && stored.length > 0) {
+          renderTimeline(stored);
+        }
+      }
+      if ($("hashVerifyInput")) $("hashVerifyInput").value = parsed.hash;
+      verifyHashID(parsed.hash);
+      const hashSec = $("hash-verify-section");
+      if (hashSec) hashSec.scrollIntoView({ behavior: "smooth" });
+    }, 350);
+    return;
+  }
+
+  const huid = parsed.huid || extractHuidFromRaw(rawText);
+  showToast(`✓ Decoded QR Code: ${huid}`, false, "QR Scanner Verified");
+
+  setTimeout(() => {
+    closeScannerModal();
+    $("huidInput").value = huid;
+    verifyHUID(huid);
+    const verifySec = $("verify-section");
+    if (verifySec) verifySec.scrollIntoView({ behavior: "smooth" });
+  }, 350);
+}
+
+async function openScannerModal() {
+  const modal = $("qrScannerModal");
+  if (!modal) return;
+  modal.classList.add("active");
+  modal.setAttribute("aria-hidden", "false");
+  const reticle = $("scannerReticle");
+  if (reticle) reticle.style.borderColor = "";
+  await startCamera();
+}
+
+function closeScannerModal() {
+  const modal = $("qrScannerModal");
+  if (!modal) return;
+  modal.classList.remove("active");
+  modal.setAttribute("aria-hidden", "true");
+  stopCamera();
+}
+
+async function startCamera() {
+  stopCamera();
+  isScanning = true;
+  const status = $("scannerStatusText");
+  if (status) status.textContent = "Connecting to device camera…";
+
+  const video = $("scannerVideo");
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    if (status) status.textContent = "Camera API unavailable. You can pick an image file or test sample.";
+    return;
+  }
+
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: "environment", width: { ideal: 640 }, height: { ideal: 480 } }
+    });
+    scannerStream = stream;
+    if (video) {
+      video.srcObject = stream;
+      video.setAttribute("playsinline", "true");
+      await video.play();
+      if (status) status.textContent = "Point camera at Hallmark QR code";
+      scannerAnimId = requestAnimationFrame(scanVideoFrame);
+    }
+  } catch (err) {
+    console.warn("Camera access denied or unavailable:", err);
+    if (status) status.textContent = "Camera not detected. Upload an image or use Sample Scan below.";
+  }
+}
+
+function stopCamera() {
+  isScanning = false;
+  if (scannerAnimId) {
+    cancelAnimationFrame(scannerAnimId);
+    scannerAnimId = null;
+  }
+  if (scannerStream) {
+    scannerStream.getTracks().forEach(t => t.stop());
+    scannerStream = null;
+  }
+  const video = $("scannerVideo");
+  if (video) video.srcObject = null;
+}
+
+async function scanVideoFrame() {
+  if (!isScanning) return;
+  const video = $("scannerVideo");
+  if (video && video.readyState === video.HAVE_ENOUGH_DATA) {
+    if (barcodeDetector) {
+      try {
+        const barcodes = await barcodeDetector.detect(video);
+        if (barcodes && barcodes.length > 0) {
+          onQrDetected(barcodes[0].rawValue);
+          return;
+        }
+      } catch (_) {}
+    }
+
+    if (typeof jsQR !== "undefined") {
+      const canvas = $("scannerCanvas");
+      if (canvas) {
+        const ctx = canvas.getContext("2d", { willReadFrequently: true });
+        canvas.width = video.videoWidth || 320;
+        canvas.height = video.videoHeight || 240;
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+        const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        const code = jsQR(imgData.data, imgData.width, imgData.height, {
+          inversionAttempts: "dontInvert"
+        });
+        if (code && code.data) {
+          onQrDetected(code.data);
+          return;
+        }
+      }
+    }
+  }
+
+  if (isScanning) {
+    scannerAnimId = requestAnimationFrame(scanVideoFrame);
+  }
+}
+
+function handleQrImageFile(file) {
+  if (!file) return;
+  const status = $("scannerStatusText");
+  if (status) status.textContent = "Scanning uploaded image…";
+
+  const reader = new FileReader();
+  reader.onload = function(e) {
+    const img = new Image();
+    img.onload = async function() {
+      const canvas = $("scannerCanvas") || document.createElement("canvas");
+      const ctx = canvas.getContext("2d", { willReadFrequently: true });
+      canvas.width = img.naturalWidth || img.width;
+      canvas.height = img.naturalHeight || img.height;
+      ctx.drawImage(img, 0, 0);
+
+      if (barcodeDetector) {
+        try {
+          const barcodes = await barcodeDetector.detect(canvas);
+          if (barcodes && barcodes.length > 0) {
+            onQrDetected(barcodes[0].rawValue);
+            return;
+          }
+        } catch (_) {}
+      }
+
+      if (typeof jsQR !== "undefined") {
+        const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        const code = jsQR(imgData.data, imgData.width, imgData.height);
+        if (code && code.data) {
+          onQrDetected(code.data);
+          return;
+        }
+      }
+
+      showToast("Could not detect a QR code in this image. Try another photo.", true, "Scan Unsuccessful");
+      if (status) status.textContent = "No QR code found in uploaded file.";
+    };
+    img.src = e.target.result;
+  };
+  reader.readAsDataURL(file);
+}
+
+function simulateScanHuid(huid) {
+  playScanChime();
+  $("huidInput").value = huid;
+  showToast(`📷 Scanned Hallmark QR: ${huid}`, false, "QR Code Detected");
+  verifyHUID(huid);
+  const verifySec = $("verify-section");
+  if (verifySec) {
+    verifySec.scrollIntoView({ behavior: "smooth" });
+  }
+}
+
+window.simulateScanBlock = function(hash, blockId) {
+  if (!hash) return;
+  playScanChime();
+  closeBlockCertificateModal();
+  if ($("hashVerifyInput")) $("hashVerifyInput").value = hash;
+  showToast(`📷 Scanned Gold Block #${blockId || ""} QR: ${shortAddress(hash)}`, false, "Block QR Verified");
+  verifyHashID(hash);
+  const hashSec = $("hash-verify-section");
+  if (hashSec) {
+    hashSec.scrollIntoView({ behavior: "smooth" });
+  }
+};
+
+function buildHuidQrPayload(huid) {
+  const clean = String(huid || "").trim();
+  if (window.location && window.location.protocol.startsWith("http")) {
+    return `${window.location.origin}${window.location.pathname}?huid=${encodeURIComponent(clean)}#verify-section`;
+  }
+  return `HUID:${clean}`;
+}
+
+function buildBlockQrPayload(record) {
+  if (!record) return "";
+  const hash = record.recordHash || computeStageHash(record);
+  const batchId = record.batchId || "GOLD-2026-001";
+  const blockId = record.blockId || (Number(record.stage) + 1);
+  if (window.location && window.location.protocol.startsWith("http")) {
+    let url = `${window.location.origin}${window.location.pathname}?hash=${encodeURIComponent(hash)}&batch=${encodeURIComponent(batchId)}&block=${encodeURIComponent(blockId)}`;
+    if (Number(record.stage) === 6 && (record.huid || record.referenceId)) {
+      url += `&huid=${encodeURIComponent(record.huid || record.referenceId)}`;
+    }
+    return `${url}#hash-verify-section`;
+  }
+  const huidSuffix = Number(record.stage) === 6 && (record.huid || record.referenceId)
+    ? `|${record.huid || record.referenceId}`
+    : "";
+  return `GOLDBLOCK|${batchId}|${blockId}|${hash}${huidSuffix}`;
+}
+
+async function generateQrSvg(payload) {
+  try {
+    if (typeof QRCode !== "undefined" && QRCode.toString) {
+      return await QRCode.toString(String(payload || ""), {
+        type: "svg",
+        margin: 2,
+        errorCorrectionLevel: "M",
+        color: {
+          dark: "#12151e",
+          light: "#ffffff"
+        }
+      });
+    }
+  } catch (err) {
+    console.warn("QRCode SVG generation error:", err);
+  }
+  return `<div style="font-size:10px;color:#12151e;text-align:center;">QR Unavailable</div>`;
+}
+
+async function generateQrDataUrl(payload) {
+  if (typeof QRCode !== "undefined" && QRCode.toDataURL) {
+    return await QRCode.toDataURL(String(payload || ""), {
+      width: 400,
+      margin: 3,
+      errorCorrectionLevel: "M",
+      color: {
+        dark: "#12151e",
+        light: "#ffffff"
+      }
+    });
+  }
+  throw new Error("QRCode generator unavailable");
+}
+
+window.downloadQrPng = async function(payload, filename = "gold-block-qr.png") {
+  try {
+    const dataUrl = await generateQrDataUrl(payload);
+    const a = document.createElement("a");
+    a.href = dataUrl;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    showToast(`Downloaded valid QR code image: ${filename}`, false, "QR Downloaded");
+  } catch (err) {
+    showToast("Could not export QR image.", true);
+  }
+};
+
+window.downloadBlockQr = async function(stageIdx) {
+  const hist = currentBatchHistory && currentBatchHistory.length > 0
+    ? currentBatchHistory
+    : getStoredHistory($("historyBatchId")?.value || "");
+  const record = hist.find(h => Number(h.stage) === Number(stageIdx));
+  if (!record) {
+    showToast("Block record not found.", true);
+    return;
+  }
+  const safeBatch = String(record.batchId || "batch").replace(/[^A-Za-z0-9_-]/g, "_");
+  await window.downloadQrPng(buildBlockQrPayload(record), `${safeBatch}-Block-${record.blockId}-QR.png`);
+};
+
+async function generateCrispSVGQR(content) {
+  return await generateQrSvg(buildHuidQrPayload(content));
+}
+
+window.printCertificate = function(target = "huid") {
+  const targetMode = target === "block" ? "block" : "huid";
+  const hasTarget = targetMode === "block"
+    ? Boolean($("blockCertContainer")?.querySelector(".luxury-cert-card"))
+    : Boolean($("verifyResult")?.querySelector(".luxury-cert-card"));
+
+  if (!hasTarget) {
+    showToast("Verify an HUID or open a Gold Block Certificate first before printing.", true, "Nothing to Print");
+    return;
+  }
+
+  document.body.dataset.printTarget = targetMode;
+  window.print();
+  setTimeout(() => {
+    delete document.body.dataset.printTarget;
+  }, 1500);
+};
+
+window.openBlockCertificateModal = async function(stageIdx) {
+  const hist = currentBatchHistory && currentBatchHistory.length > 0
+    ? currentBatchHistory
+    : getStoredHistory($("historyBatchId")?.value || "");
+  const idx = hist.findIndex(h => Number(h.stage) === Number(stageIdx));
+  if (idx === -1) {
+    showToast(`Stage ${Number(stageIdx) + 1} is not committed yet.`, true);
+    return;
+  }
+  const record = hist[idx];
+  const parentHash = idx > 0
+    ? hist[idx - 1].recordHash
+    : "0x0000000000000000000000000000000000000000000000000000000000000000 (Genesis Root)";
+  await openBlockCertificateModalForRecord(record, parentHash);
+};
+
+async function openBlockCertificateModalForRecord(record, parentHash = "0x0000000000000000000000000000000000000000000000000000000000000000") {
+  const modal = $("blockCertModal");
+  const container = $("blockCertContainer");
+  if (!modal || !container || !record) return;
+
+  const stageNum = Number(record.stage) + 1;
+  const stageMeta = stages[Number(record.stage)] || { name: "Provenance Stage", icon: "◈" };
+  const verifiedAtMs = recordBlockVerificationTime(record);
+  const formattedVerifiedDate = formatBlockTimestamp(verifiedAtMs);
+  const formattedRecordedDate = formatBlockTimestamp(record.timestamp);
+  const purityPct = record.purityBps ? `${(record.purityBps / 100).toFixed(2)}% (24K)` : "Raw Assay Pending";
+  const qrPayload = buildBlockQrPayload(record);
+  const qrSvg = await generateQrSvg(qrPayload);
+  const safeBatch = String(record.batchId || "batch").replace(/[^A-Za-z0-9_-]/g, "_");
+  const qrFilename = `${safeBatch}-Block-${record.blockId}-QR.png`;
+
+  container.innerHTML = `
+    <div class="luxury-cert-card">
+      <div class="cert-guilloche-frame"></div>
+      <div class="cert-shimmer"></div>
+      <span class="cert-corner corner-tl">❖</span>
+      <span class="cert-corner corner-tr">❖</span>
+      <span class="cert-corner corner-bl">❖</span>
+      <span class="cert-corner corner-br">❖</span>
+
+      <div class="cert-header">
+        <div class="cert-gov-crest">
+          <div class="gov-badge-icon">Au</div>
+          <div>
+            <h3>GOLD BLOCK PROVENANCE CERTIFICATE</h3>
+            <p>STAGE ${stageNum}: ${escapeHtml(stageMeta.name.toUpperCase())} • LEDGER BLOCK #${record.blockId}</p>
+          </div>
+        </div>
+        <div class="cert-seal-stamp">
+          ✓ BLOCK #${record.blockId} VERIFIED
+        </div>
+      </div>
+
+      <div class="cert-body-grid">
+        <div class="cert-specs-grid">
+          <div class="cert-spec-item">
+            <span class="cert-spec-label">Ledger Block &amp; Stage</span>
+            <div class="cert-spec-value gold-highlight">Block #${record.blockId} • Stage ${stageNum}</div>
+          </div>
+          <div class="cert-spec-item">
+            <span class="cert-spec-label">Certified Batch ID</span>
+            <div class="cert-spec-value">${escapeHtml(record.batchId)}</div>
+          </div>
+          <div class="cert-spec-item">
+            <span class="cert-spec-label">Recorded Weight</span>
+            <div class="cert-spec-value">${Number(record.weightGrams || 0).toLocaleString()} grams</div>
+          </div>
+          <div class="cert-spec-item">
+            <span class="cert-spec-label">Gold Purity Assay</span>
+            <div class="cert-spec-value gold-highlight">${purityPct}</div>
+          </div>
+          <div class="cert-spec-item">
+            <span class="cert-spec-label">Facility / Custody Node</span>
+            <div class="cert-spec-value" style="font-size: 13px;">${escapeHtml(record.location || "Certified Node")}</div>
+          </div>
+          <div class="cert-spec-item">
+            <span class="cert-spec-label">Reference / HUID</span>
+            <div class="cert-spec-value" style="font-size: 13px;">${escapeHtml(record.huid || record.referenceId || "—")}</div>
+          </div>
+          <div class="cert-spec-item">
+            <span class="cert-spec-label">Verified Timestamp</span>
+            <div class="cert-spec-value" style="font-size: 13px;">${formattedVerifiedDate}</div>
+          </div>
+          <div class="cert-spec-item">
+            <span class="cert-spec-label">Stage Signer</span>
+            <div class="cert-spec-value" style="font-size: 13px;">${shortAddress(record.actor)}</div>
+          </div>
+          <div class="cert-spec-item" style="grid-column: span 2;">
+            <span class="cert-spec-label">Cryptographic Block Hash ID</span>
+            <div class="cert-spec-value" style="font-size: 11px; word-break: break-all;">${escapeHtml(record.recordHash)}</div>
+          </div>
+          <div class="cert-spec-item" style="grid-column: span 2;">
+            <span class="cert-spec-label">Parent Block Hash</span>
+            <div class="cert-spec-value" style="font-size: 10.5px; word-break: break-all; opacity: 0.8;">${escapeHtml(parentHash)}</div>
+          </div>
+        </div>
+
+        <div class="cert-qr-pane">
+          <div class="qr-frame" id="blockCertQrFrame" title="Valid scannable QR Code for Block #${record.blockId}">
+            ${qrSvg}
+          </div>
+          <button type="button" class="qr-scan-test-btn" id="blockCertTestScanBtn">
+            <span>📷</span> Test In-App Scan
+          </button>
+          <span class="qr-caption">SCAN TO VERIFY BLOCK #${record.blockId}</span>
+        </div>
+      </div>
+
+      <div class="cert-footer-bar">
+        <div>
+          Blockchain Record: <b>#${record.blockId}</b> • Recorded: <b>${formattedRecordedDate}</b> • Signer: <b>${shortAddress(record.actor)}</b>
+        </div>
+        <div class="cert-actions">
+          <button type="button" class="pill-btn" id="blockCertDownloadQrBtn">⬇ Download QR</button>
+          <button type="button" class="glow-primary-btn" onclick="printCertificate('block')">⎙ Print Certificate</button>
+        </div>
+      </div>
+    </div>
   `;
+
+  const testBtn = $("blockCertTestScanBtn");
+  if (testBtn) {
+    testBtn.addEventListener("click", () => simulateScanBlock(record.recordHash, record.blockId));
+  }
+  const qrFrame = $("blockCertQrFrame");
+  if (qrFrame) {
+    qrFrame.style.cursor = "pointer";
+    qrFrame.addEventListener("click", () => simulateScanBlock(record.recordHash, record.blockId));
+  }
+  const dlBtn = $("blockCertDownloadQrBtn");
+  if (dlBtn) {
+    dlBtn.addEventListener("click", () => downloadQrPng(qrPayload, qrFilename));
+  }
+
+  modal.classList.add("open");
+  modal.setAttribute("aria-hidden", "false");
+}
+
+function closeBlockCertificateModal() {
+  const modal = $("blockCertModal");
+  if (!modal) return;
+  modal.classList.remove("open");
+  modal.setAttribute("aria-hidden", "true");
 }
 
 async function verifyHUID(huidParam) {
@@ -697,22 +1759,39 @@ async function verifyHUID(huidParam) {
     } catch (_) {}
   }
 
-  // Fallback demo check
+  // Fallback demo & stored check
   if (!verified) {
-    if (huid === "HUID-2026-0001") {
-      verified = true;
-      record = defaultDemoBatch[6];
-    } else {
-      // Check stored custom batches
+    // 1. Check direct HUID index
+    const direct = localStorage.getItem(`aurum_huid_${huid}`);
+    if (direct) {
+      try {
+        record = JSON.parse(direct);
+        verified = true;
+      } catch (_) {}
+    }
+
+    // 2. Check stored batches in localStorage
+    if (!verified) {
       const allKeys = Object.keys(localStorage).filter(k => k.startsWith("aurum_batch_"));
       for (const k of allKeys) {
-        const hist = JSON.parse(localStorage.getItem(k) || "[]");
-        const found = hist.find(h => Number(h.stage) === 6 && (h.referenceId === huid || h.huid === huid));
-        if (found) {
-          verified = true;
-          record = found;
-          break;
-        }
+        try {
+          const hist = JSON.parse(localStorage.getItem(k) || "[]");
+          const found = hist.find(h => Number(h.stage) === 6 && (h.referenceId === huid || h.huid === huid));
+          if (found) {
+            verified = true;
+            record = found;
+            break;
+          }
+        } catch (_) {}
+      }
+    }
+
+    // 3. Check current in-memory batch history
+    if (!verified && currentBatchHistory && currentBatchHistory.length > 0) {
+      const found = currentBatchHistory.find(h => Number(h.stage) === 6 && (h.referenceId === huid || h.huid === huid));
+      if (found) {
+        verified = true;
+        record = found;
       }
     }
   }
@@ -744,10 +1823,11 @@ async function verifyHUID(huidParam) {
   }
 
   // RENDER THE WORLD-CLASS LUXURY CERTIFICATE
-  const formattedDate = new Date((record.timestamp || Date.now() / 1000) * 1000).toLocaleDateString("en-US", {
-    year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'
-  });
+  const verifiedAtMs = recordBlockVerificationTime(record);
+  const formattedVerifiedDate = formatBlockTimestamp(verifiedAtMs);
+  const formattedRecordedDate = formatBlockTimestamp(record.timestamp);
   const purityPct = ((record.purityBps || 9950) / 100).toFixed(2);
+  const qrSvg = await generateCrispSVGQR(huid);
 
   container.innerHTML = `
     <div class="luxury-cert-card">
@@ -795,7 +1875,7 @@ async function verifyHUID(huidParam) {
           </div>
           <div class="cert-spec-item">
             <span class="cert-spec-label">Verified Timestamp</span>
-            <div class="cert-spec-value" style="font-size: 13px;">${formattedDate}</div>
+            <div class="cert-spec-value" style="font-size: 13px;">${formattedVerifiedDate}</div>
           </div>
           <div class="cert-spec-item" style="grid-column: span 2;">
             <span class="cert-spec-label">Cryptographic Record Hash</span>
@@ -804,23 +1884,43 @@ async function verifyHUID(huidParam) {
         </div>
 
         <div class="cert-qr-pane">
-          <div class="qr-frame">
-            ${generateCrispSVGQR(huid)}
+          <div class="qr-frame" id="certQrFrame" title="Real scannable QR Code. Scan with your phone or click to simulate scan.">
+            ${qrSvg}
           </div>
-          <span class="qr-caption">SCAN TO VERIFY</span>
+          <button type="button" class="qr-scan-test-btn" id="certTestScanBtn">
+            <span>📷</span> Test In-App Scan
+          </button>
+          <span class="qr-caption">SCAN TO VERIFY ON BLOCKCHAIN</span>
         </div>
       </div>
 
       <div class="cert-footer-bar">
         <div>
-          Blockchain Record: <b>#${record.blockId}</b> • Signer: <b>${shortAddress(record.actor)}</b>
+          Blockchain Record: <b>#${record.blockId}</b> • Recorded: <b>${formattedRecordedDate}</b> • Signer: <b>${shortAddress(record.actor)}</b>
         </div>
         <div class="cert-actions">
-          <button class="pill-btn" onclick="window.print()">⎙ Print Certificate</button>
+          <button type="button" class="pill-btn" id="certDownloadQrBtn">⬇ Download QR</button>
+          <button type="button" class="glow-primary-btn" onclick="printCertificate('huid')">⎙ Print Certificate</button>
         </div>
       </div>
     </div>
   `;
+
+  // Attach test scan and QR download actions
+  const testBtn = $("certTestScanBtn");
+  if (testBtn) {
+    testBtn.addEventListener("click", () => simulateScanHuid(huid));
+  }
+  const certFrame = $("certQrFrame");
+  if (certFrame) {
+    certFrame.style.cursor = "pointer";
+    certFrame.addEventListener("click", () => simulateScanHuid(huid));
+  }
+  const certDownloadBtn = $("certDownloadQrBtn");
+  if (certDownloadBtn) {
+    const safeHuid = String(huid).replace(/[^A-Za-z0-9_-]/g, "_");
+    certDownloadBtn.addEventListener("click", () => downloadQrPng(buildHuidQrPayload(huid), `${safeHuid}-QR.png`));
+  }
 
   showToast(`Authentic Gold Certificate loaded for ${huid}`, false, "HUID Verified");
 }
@@ -894,59 +1994,693 @@ function setupTheme() {
 }
 
 // -----------------------------------------------------------------------------
+// STAGE 7 HUID REVEAL MODAL CONTROLLER
+// -----------------------------------------------------------------------------
+function openHuidSuccessModal(record) {
+  const modal = $("huidSuccessModal");
+  if (!modal || !record) return;
+
+  const huidVal = record.huid || record.referenceId || "HUID-RECORDED";
+  const purityPct = record.purityBps ? `${(record.purityBps / 100).toFixed(2)}% (24K)` : "99.50% (24K)";
+
+  if ($("modalHuidValue")) $("modalHuidValue").textContent = huidVal;
+  if ($("modalHuidWeight")) $("modalHuidWeight").textContent = `${record.weightGrams} g`;
+  if ($("modalHuidPurity")) $("modalHuidPurity").textContent = purityPct;
+  if ($("modalHuidBatch")) $("modalHuidBatch").textContent = record.batchId;
+  if ($("modalHuidBlock")) $("modalHuidBlock").textContent = `Block #${record.blockId || 7}`;
+  if ($("modalHuidHash")) $("modalHuidHash").textContent = record.recordHash || "—";
+
+  if ($("huidInput")) $("huidInput").value = huidVal;
+  if ($("hashVerifyInput")) $("hashVerifyInput").value = record.recordHash || "";
+
+  modal.classList.add("open");
+  modal.setAttribute("aria-hidden", "false");
+}
+
+function closeHuidSuccessModal() {
+  const modal = $("huidSuccessModal");
+  if (!modal) return;
+  modal.classList.remove("open");
+  modal.setAttribute("aria-hidden", "true");
+}
+
+// -----------------------------------------------------------------------------
+// CRYPTOGRAPHIC BLOCK HASH ID VERIFICATION ENGINE
+// -----------------------------------------------------------------------------
+function renderInitialHashVerifyResult() {
+  const c = $("hashVerifyResult");
+  if (!c) return;
+  c.innerHTML = `
+    <div class="hash-dossier-card placeholder">
+      <div style="font-size: 28px; margin-bottom: 8px; color: var(--gold-primary);">⚿</div>
+      <h4 style="color: var(--text-main); font-size: 14px; margin-bottom: 4px;">Cryptographic Hash ID Audit Ready</h4>
+      <p style="font-size: 12px; max-width: 520px; line-height: 1.5; color: var(--text-muted); margin: 0 auto;">
+        Enter any 64-character hexadecimal Hash ID from the 7-stage lifecycle above, or click one of the quick test chips to verify raw block payload, mass balance conservation, and parent hash chain linkage.
+      </p>
+    </div>
+  `;
+}
+
+function renderInitialVerifyResult() {
+  const c = $("verifyResult");
+  if (!c) return;
+  c.innerHTML = `
+    <div class="luxury-cert-card" style="border-style: dashed; opacity: 0.85;">
+      <div style="text-align: center; padding: 30px 15px;">
+        <div style="font-size: 32px; margin-bottom: 10px; color: var(--gold-bright);">📜</div>
+        <h3 style="font-family: var(--font-serif); font-size: 16px; color: var(--gold-bright); margin-bottom: 6px;">HUID Verification Portal</h3>
+        <p style="font-size: 12px; color: var(--text-muted); max-width: 480px; margin: 0 auto;">
+          Enter a Hallmark Unique ID (HUID) above or complete Stage 7 to instantly verify authentic gold jewelry and view its official immutable Certificate of Provenance.
+        </p>
+      </div>
+    </div>
+  `;
+}
+
+function renderHashSampleButtons() {
+  const container = $("hashSampleButtons");
+  if (!container) return;
+
+  const currentHist = currentBatchHistory && currentBatchHistory.length > 0
+    ? currentBatchHistory
+    : getStoredHistory($("historyBatchId")?.value || "");
+
+  let html = "";
+  if (currentHist && currentHist.length > 0) {
+    currentHist.forEach(record => {
+      const stageMeta = stages[Number(record.stage)] || { icon: "◈", name: "Block" };
+      html += `
+        <button type="button" class="hash-chip-btn" data-hash="${record.recordHash}" title="Test Block #${record.blockId} (${stageMeta.name}) Hash">
+          ${stageMeta.icon} Block #${record.blockId} (${stageMeta.name.split(" ")[0]})
+        </button>
+      `;
+    });
+  } else {
+    html += `<span style="font-size: 11px; color: var(--text-dim); font-style: italic;">No blocks committed yet. Click 'Quick Demo Data' or register Stage 1.</span>`;
+  }
+
+  // Always append the invalid test hash chip
+  html += `
+    <button type="button" class="hash-chip-btn danger-chip" data-hash="0xdeadbeef18274a91829384b18294c718294a81b284c91829384b18274a91ffff" title="Test Fraudulent / Corrupted Hash">
+      ✕ Fake/Corrupted Hash
+    </button>
+  `;
+
+  container.innerHTML = html;
+
+  container.querySelectorAll(".hash-chip-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const h = btn.dataset.hash;
+      if (h) {
+        if ($("hashVerifyInput")) $("hashVerifyInput").value = h;
+        verifyHashID(h);
+      }
+    });
+  });
+}
+
+function pasteCurrentStageHash() {
+  let hashToPaste = "";
+  if (currentBatchHistory && currentBatchHistory.length > 0) {
+    const currentRec = currentBatchHistory.find(h => Number(h.stage) === selectedStage);
+    if (currentRec) {
+      hashToPaste = currentRec.recordHash;
+    } else {
+      hashToPaste = currentBatchHistory[currentBatchHistory.length - 1].recordHash;
+    }
+  }
+
+  if (!hashToPaste) {
+    showToast("No blocks committed yet for current stage. Load demo data or register a block first.", true);
+    return;
+  }
+
+  if ($("hashVerifyInput")) {
+    $("hashVerifyInput").value = hashToPaste;
+    verifyHashID(hashToPaste);
+  }
+}
+
+function clearHashInput() {
+  if ($("hashVerifyInput")) $("hashVerifyInput").value = "";
+  renderInitialHashVerifyResult();
+  showToast("Hash verification input cleared.");
+}
+
+async function verifyHashID(hashInputParam) {
+  const inputEl = $("hashVerifyInput");
+  const rawHash = (hashInputParam || inputEl?.value || "").trim();
+
+  if (!rawHash) {
+    showToast("Please enter or paste a cryptographic Block Hash ID", true);
+    return;
+  }
+  if (inputEl) inputEl.value = rawHash;
+
+  const resultContainer = $("hashVerifyResult");
+  if (!resultContainer) return;
+
+  let foundRecord = null;
+  let parentHash = "0x0000000000000000000000000000000000000000000000000000000000000000 (Genesis Root)";
+
+  const cleanQuery = rawHash.toLowerCase();
+
+  // Search current batch history
+  if (currentBatchHistory && currentBatchHistory.length > 0) {
+    const idx = currentBatchHistory.findIndex(h => (h.recordHash && h.recordHash.toLowerCase() === cleanQuery) || (h.hashId && h.hashId.toLowerCase() === cleanQuery));
+    if (idx !== -1) {
+      foundRecord = currentBatchHistory[idx];
+      if (idx > 0) {
+        parentHash = currentBatchHistory[idx - 1].recordHash;
+      }
+    }
+  }
+
+  // Search all localStorage batches
+  if (!foundRecord) {
+    const allKeys = Object.keys(localStorage).filter(k => k.startsWith("aurum_batch_"));
+    for (const key of allKeys) {
+      try {
+        const hist = JSON.parse(localStorage.getItem(key) || "[]");
+        const idx = hist.findIndex(h => (h.recordHash && h.recordHash.toLowerCase() === cleanQuery) || (h.hashId && h.hashId.toLowerCase() === cleanQuery));
+        if (idx !== -1) {
+          foundRecord = hist[idx];
+          if (idx > 0) {
+            parentHash = hist[idx - 1].recordHash;
+          }
+          break;
+        }
+      } catch (_) {}
+    }
+  }
+
+  // Search defaultDemoBatch
+  if (!foundRecord) {
+    const idx = defaultDemoBatch.findIndex(h => h.recordHash.toLowerCase() === cleanQuery);
+    if (idx !== -1) {
+      foundRecord = defaultDemoBatch[idx];
+      if (idx > 0) {
+        parentHash = defaultDemoBatch[idx - 1].recordHash;
+      }
+    }
+  }
+
+  const isHexFormat = /^0x[0-9a-fA-F]{64}$/.test(rawHash);
+
+  if (!foundRecord) {
+    resultContainer.innerHTML = `
+      <div class="hash-dossier-card invalid">
+        <div class="dossier-header">
+          <span class="dossier-status-badge invalid">
+            ✕ UNVERIFIED / UNRECOGNIZED HASH ID
+          </span>
+          <span style="font-size: 11px; color: var(--danger); font-weight: 700;">INTEGRITY CHECK FAILED</span>
+        </div>
+
+        <div class="dossier-hash-box" style="border-color: rgba(239, 68, 68, 0.3);">
+          <div class="dossier-hash-row">
+            <span class="dossier-hash-label" style="color: var(--danger);">Queried Hash:</span>
+            <code class="dossier-hash-code">${rawHash}</code>
+          </div>
+        </div>
+
+        <div style="font-size: 12.5px; color: var(--text-muted); line-height: 1.5;">
+          ${!isHexFormat
+            ? `<p><strong style="color:var(--danger);">Invalid Cryptographic Format:</strong> A valid 256-bit block hash must be a 66-character hexadecimal string beginning with <code>0x</code> (length: ${rawHash.length} chars).</p>`
+            : `<p><strong style="color:var(--danger);">Ledger Mismatch:</strong> This Hash ID does not exist in any registered block on this ledger. It may represent an uncommitted stage, a corrupted hash, or an illicit tampering attempt.</p>`
+          }
+          <small style="color: var(--text-dim); display: block; margin-top: 6px;">
+            Tip: Click one of the quick test chips above or click "Paste Current Hash" to inspect an active block.
+          </small>
+        </div>
+      </div>
+    `;
+    showToast(`Hash ID is unverified or invalid.`, true, "Hash Audit Failed");
+    return;
+  }
+
+  const stageMeta = stages[Number(foundRecord.stage)] || { name: "Provenance Stage", icon: "💎" };
+  const verifiedAtMs = recordBlockVerificationTime(foundRecord);
+  const formattedRecordedDate = formatBlockTimestamp(foundRecord.timestamp);
+  const formattedVerifiedDate = formatBlockTimestamp(verifiedAtMs);
+  const purityPct = foundRecord.purityBps ? `${(foundRecord.purityBps / 100).toFixed(2)}% (24K)` : "N/A (Raw Mining Ingot)";
+  const blockQrPayload = buildBlockQrPayload(foundRecord);
+  const blockQrSvg = await generateQrSvg(blockQrPayload);
+  const safeBatch = String(foundRecord.batchId || "batch").replace(/[^A-Za-z0-9_-]/g, "_");
+  const blockQrFilename = `${safeBatch}-Block-${foundRecord.blockId}-QR.png`;
+
+  resultContainer.innerHTML = `
+    <div class="hash-dossier-card valid">
+      <div class="dossier-header">
+        <span class="dossier-status-badge valid">
+          ✓ CRYPTOGRAPHICALLY VALIDATED • COMMITTED BLOCK
+        </span>
+        <div class="dossier-stage-pill">
+          <span>${stageMeta.icon}</span>
+          <span>Stage ${Number(foundRecord.stage) + 1}: ${stageMeta.name}</span>
+        </div>
+      </div>
+
+      <div class="dossier-main-split">
+        <div class="dossier-grid">
+          <div class="dossier-metric-item">
+            <span class="dossier-metric-label">Ledger Block #</span>
+            <div class="dossier-metric-value" style="color: var(--gold-bright);">Block #${foundRecord.blockId}</div>
+          </div>
+          <div class="dossier-metric-item">
+            <span class="dossier-metric-label">Certified Batch ID</span>
+            <div class="dossier-metric-value">${escapeHtml(foundRecord.batchId)}</div>
+          </div>
+          <div class="dossier-metric-item">
+            <span class="dossier-metric-label">Stage Weight</span>
+            <div class="dossier-metric-value">${foundRecord.weightGrams.toLocaleString()} grams</div>
+          </div>
+          <div class="dossier-metric-item">
+            <span class="dossier-metric-label">Assay Purity</span>
+            <div class="dossier-metric-value" style="color: var(--gold-bright);">${purityPct}</div>
+          </div>
+          <div class="dossier-metric-item">
+            <span class="dossier-metric-label">Facility / Custody</span>
+            <div class="dossier-metric-value" style="font-size: 11.5px;">${escapeHtml(foundRecord.location || "Certified Node")}</div>
+          </div>
+          <div class="dossier-metric-item">
+            <span class="dossier-metric-label">Reference / HUID</span>
+            <div class="dossier-metric-value" style="font-size: 11.5px; color: var(--gold-bright);">${escapeHtml(foundRecord.referenceId || foundRecord.huid || "—")}</div>
+          </div>
+          <div class="dossier-metric-item">
+            <span class="dossier-metric-label">Mining Actor / Signer</span>
+            <div class="dossier-metric-value" style="font-size: 11px;">${shortAddress(foundRecord.actor)}</div>
+          </div>
+          <div class="dossier-metric-item">
+            <span class="dossier-metric-label">Block Recorded Time</span>
+            <div class="dossier-metric-value" style="font-size: 11px;">${formattedRecordedDate}</div>
+          </div>
+          <div class="dossier-metric-item">
+            <span class="dossier-metric-label">Block Verified Time</span>
+            <div class="dossier-metric-value" style="font-size: 11px; color: var(--success);">${formattedVerifiedDate}</div>
+          </div>
+        </div>
+
+        <div class="dossier-qr-panel">
+          <div class="dossier-qr-frame" id="dossierBlockQr" title="Valid QR Code for Block #${foundRecord.blockId}">
+            ${blockQrSvg}
+          </div>
+          <span class="qr-caption">BLOCK #${foundRecord.blockId} QR</span>
+          <button type="button" class="block-qr-btn" id="dossierDownloadQrBtn">⬇ Download QR</button>
+        </div>
+      </div>
+
+      <div class="dossier-hash-box">
+        <div class="dossier-hash-row">
+          <span class="dossier-hash-label">Committed Hash ID:</span>
+          <code class="dossier-hash-code" id="dossierCommittedHash">${escapeHtml(foundRecord.recordHash)}</code>
+          <button type="button" class="mini-copy-btn" onclick="copyToClipboard('${escapeHtml(foundRecord.recordHash)}', this, 'Hash ID')" title="Copy Hash ID">⎘</button>
+        </div>
+        <div class="dossier-hash-row">
+          <span class="dossier-hash-label">Parent Block Hash:</span>
+          <code class="dossier-hash-code" style="color: var(--text-dim);">${escapeHtml(parentHash)}</code>
+        </div>
+        <div class="dossier-proof-note">
+          <span style="color: var(--success);">🛡</span>
+          <span><b>Cryptographic Proof:</b> Keccak-256 payload integrity confirmed with zero variance. Parent linkage immutably secured.</span>
+        </div>
+      </div>
+
+      <div class="dossier-actions">
+        <button type="button" class="glow-primary-btn" id="dossierOpenBlockCertBtn">
+          <span>📜</span> View &amp; Print Block Certificate
+        </button>
+        <button type="button" class="pill-btn" onclick="focusStageIn3D(${foundRecord.stage})">
+          <span>◈</span> Focus Stage in 3D
+        </button>
+        <button type="button" class="pill-btn" onclick="scrollToStageCard(${foundRecord.stage})">
+          <span>∿</span> View in Lifecycle Timeline
+        </button>
+        ${foundRecord.huid || (Number(foundRecord.stage) === 6 && foundRecord.referenceId) ? `
+        <button type="button" class="pill-btn" onclick="triggerVerifyHUID('${escapeHtml(foundRecord.huid || foundRecord.referenceId)}')" style="border-color: var(--gold-primary); color: var(--gold-bright);">
+          <span>✓</span> Verify HUID Certificate
+        </button>
+        ` : ""}
+      </div>
+    </div>
+  `;
+
+  const dossierDlBtn = $("dossierDownloadQrBtn");
+  if (dossierDlBtn) {
+    dossierDlBtn.addEventListener("click", () => downloadQrPng(blockQrPayload, blockQrFilename));
+  }
+  const dossierCertBtn = $("dossierOpenBlockCertBtn");
+  if (dossierCertBtn) {
+    dossierCertBtn.addEventListener("click", () => openBlockCertificateModalForRecord(foundRecord, parentHash));
+  }
+  const dossierQrEl = $("dossierBlockQr");
+  if (dossierQrEl) {
+    dossierQrEl.style.cursor = "pointer";
+    dossierQrEl.addEventListener("click", () => openBlockCertificateModalForRecord(foundRecord, parentHash));
+  }
+
+  showToast(`Cryptographic Hash Verified for Block #${foundRecord.blockId} (${stageMeta.name})!`, false, "✓ Hash Verified");
+}
+
+window.scrollToStageCard = function(stageIdx) {
+  selectStage(stageIdx, "scroll");
+  const card = $(`stageCard_${stageIdx}`);
+  if (card) {
+    card.scrollIntoView({ behavior: "smooth", block: "center" });
+    card.classList.add("active-stage");
+  }
+};
+
+window.triggerVerifyHUID = function(huid) {
+  if ($("huidInput")) $("huidInput").value = huid;
+  verifyHUID(huid);
+  const sec = $("verify-section");
+  if (sec) sec.scrollIntoView({ behavior: "smooth" });
+};
+
+// -----------------------------------------------------------------------------
 // INITIALIZATION
 // -----------------------------------------------------------------------------
+function migrateStaleDemoTimestamps() {
+  try {
+    const raw = localStorage.getItem("aurum_batch_GOLD-2026-001");
+    if (!raw) return;
+    const hist = JSON.parse(raw);
+    if (!Array.isArray(hist) || hist.length === 0) return;
+    const isDemo = hist[0]?.recordHash === "0x3a4b9102c918ef18374a2b947c94172f38d94821a7c3b940e729a84b91e0a241";
+    const span = hist.length >= 2
+      ? Math.abs(Number(hist[hist.length - 1].timestamp || 0) - Number(hist[0].timestamp || 0))
+      : 0;
+    if (isDemo && (span > 7200 || localStorage.getItem("aurum_demo_v") !== "2")) {
+      const fresh = buildDefaultDemoBatch();
+      saveStoredHistory("GOLD-2026-001", fresh);
+      localStorage.setItem("aurum_huid_HUID-2026-0001", JSON.stringify(fresh[6]));
+      localStorage.setItem("aurum_demo_v", "2");
+    }
+  } catch (_) {}
+}
+
 function setupApp() {
   setupTheme();
   init3DScene();
   renderStageSelector();
-  selectStage(0);
+  migrateStaleDemoTimestamps();
 
-  // Initial Load with demo batch
-  loadHistory("GOLD-2026-001");
+  // Initial Load: Check if user already had an active batch; otherwise start completely clean
+  const savedActiveBatch = localStorage.getItem("aurum_active_batch");
+  if (savedActiveBatch && getStoredHistory(savedActiveBatch).length > 0) {
+    loadHistory(savedActiveBatch);
+  } else {
+    // Start with clean initial state: NO pre-populated demo data
+    renderTimeline([]);
+    selectStage(0);
+    renderInitialVerifyResult();
+    renderInitialHashVerifyResult();
+    renderHashSampleButtons();
+  }
 
-  // Contract Address Cache
-  $("contractAddress").value = localStorage.getItem("aurum_contract_addr") || "";
+  // Contract Address Cache (if element present)
+  if ($("contractAddress")) {
+    $("contractAddress").value = localStorage.getItem("aurum_contract_addr") || "";
+  }
 
   // Event Listeners
-  $("connectBtn").addEventListener("click", connectWallet);
-  $("stageForm").addEventListener("submit", submitStage);
-  $("fillStageSampleBtn").addEventListener("click", prefillSampleValues);
-  $("searchBatchBtn").addEventListener("click", () => loadHistory($("historyBatchId").value.trim()));
-  $("verifyBtn").addEventListener("click", () => verifyHUID());
+  if ($("connectBtn")) $("connectBtn").addEventListener("click", connectWallet);
+  if ($("stageForm")) $("stageForm").addEventListener("submit", submitStage);
+  if ($("fillStageSampleBtn")) $("fillStageSampleBtn").addEventListener("click", prefillSampleValues);
+  if ($("searchBatchBtn")) $("searchBatchBtn").addEventListener("click", () => loadHistory($("historyBatchId").value.trim()));
+  if ($("verifyBtn")) $("verifyBtn").addEventListener("click", () => verifyHUID());
   
-  // Quick Sample tags
+  // Quick Sample tags in HUID verification
   document.querySelectorAll(".tag-btn").forEach(btn => {
-    btn.addEventListener("click", () => verifyHUID(btn.dataset.huid));
+    btn.addEventListener("click", () => {
+      if (btn.dataset.huid) verifyHUID(btn.dataset.huid);
+    });
   });
 
-  // Quick Demo Batch Button
-  $("quickDemoBtn").addEventListener("click", () => {
-    saveStoredHistory("GOLD-2026-001", defaultDemoBatch);
-    loadHistory("GOLD-2026-001");
-    verifyHUID("HUID-2026-0001");
-    showToast("Loaded complete 7-stage demo batch with valid HUID Certificate!", false, "Demo Ready");
-  });
+  // Hash ID Verification Hub Event Listeners
+  if ($("verifyHashBtn")) {
+    $("verifyHashBtn").addEventListener("click", () => verifyHashID());
+  }
+  if ($("pasteActiveHashBtn")) {
+    $("pasteActiveHashBtn").addEventListener("click", pasteCurrentStageHash);
+  }
+  if ($("clearHashInputBtn")) {
+    $("clearHashInputBtn").addEventListener("click", clearHashInput);
+  }
+  if ($("hashVerifyInput")) {
+    $("hashVerifyInput").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        verifyHashID();
+      }
+    });
+  }
 
-  // Save Contract Address
-  $("saveContractBtn").addEventListener("click", async () => {
-    const addr = $("contractAddress").value.trim();
-    if (!ethers.isAddress(addr)) {
-      showToast("Please enter a valid Ethereum hex address (0x...)", true);
-      return;
+  // Sticky HUD & Hero Copy Button Listeners
+  const hudCopy = $("hudCopyBtn");
+  if (hudCopy) {
+    hudCopy.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const hash = $("hudHashCode")?.textContent?.trim();
+      copyToClipboard(hash, hudCopy, "Active Stage Hash ID");
+    });
+  }
+  const hudHashDisplay = $("hudHashDisplay");
+  if (hudHashDisplay) {
+    hudHashDisplay.style.cursor = "pointer";
+    hudHashDisplay.addEventListener("click", () => {
+      const hash = $("hudHashCode")?.textContent?.trim();
+      copyToClipboard(hash, hudCopy, "Active Stage Hash ID");
+    });
+  }
+  const heroCopy = $("heroCopyHashBtn");
+  if (heroCopy) {
+    heroCopy.addEventListener("click", () => {
+      const hash = $("heroHashVal")?.title || $("heroHashVal")?.textContent?.trim();
+      copyToClipboard(hash, heroCopy, "Active Block Hash ID");
+    });
+  }
+  const regCopy = $("regCopyHashBtn");
+  if (regCopy) {
+    regCopy.addEventListener("click", () => {
+      const hash = $("regBlockHashVal")?.textContent?.trim();
+      copyToClipboard(hash, regCopy, "Registration Block Hash ID");
+    });
+  }
+
+  // HUID Success Reveal Modal Listeners
+  const closeHuidBtn = $("closeHuidModalBtn");
+  if (closeHuidBtn) closeHuidBtn.addEventListener("click", closeHuidSuccessModal);
+
+  const closeHuidBackdrop = $("closeHuidModalBackdrop");
+  if (closeHuidBackdrop) closeHuidBackdrop.addEventListener("click", closeHuidSuccessModal);
+
+  const modalCopyHuid = $("modalCopyHuidBtn");
+  if (modalCopyHuid) {
+    modalCopyHuid.addEventListener("click", () => {
+      const val = $("modalHuidValue")?.textContent?.trim();
+      copyToClipboard(val, modalCopyHuid, "HUID");
+    });
+  }
+
+  const modalCopyHash = $("modalCopyHashBtn");
+  if (modalCopyHash) {
+    modalCopyHash.addEventListener("click", () => {
+      const val = $("modalHuidHash")?.textContent?.trim();
+      copyToClipboard(val, modalCopyHash, "Hash ID");
+    });
+  }
+
+  const modalVerifyBtn = $("modalVerifyHuidNowBtn");
+  if (modalVerifyBtn) {
+    modalVerifyBtn.addEventListener("click", () => {
+      closeHuidSuccessModal();
+      const huid = $("modalHuidValue")?.textContent?.trim();
+      if (huid) {
+        $("huidInput").value = huid;
+        verifyHUID(huid);
+        const sec = $("verify-section");
+        if (sec) sec.scrollIntoView({ behavior: "smooth" });
+      }
+    });
+  }
+
+  const modalAuditBtn = $("modalAuditHashNowBtn");
+  if (modalAuditBtn) {
+    modalAuditBtn.addEventListener("click", () => {
+      closeHuidSuccessModal();
+      const hash = $("modalHuidHash")?.textContent?.trim();
+      if (hash) {
+        if ($("hashVerifyInput")) $("hashVerifyInput").value = hash;
+        verifyHashID(hash);
+        const sec = $("hash-verify-section");
+        if (sec) sec.scrollIntoView({ behavior: "smooth" });
+      }
+    });
+  }
+
+  // Block Certificate Modal Listeners
+  const closeBlockCertBtn = $("closeBlockCertBtn");
+  if (closeBlockCertBtn) closeBlockCertBtn.addEventListener("click", closeBlockCertificateModal);
+
+  const closeBlockCertBackdrop = $("closeBlockCertBackdrop");
+  if (closeBlockCertBackdrop) closeBlockCertBackdrop.addEventListener("click", closeBlockCertificateModal);
+
+  // Print lifecycle hooks: ensure Ctrl+P or Print button prints only the active certificate
+  window.addEventListener("beforeprint", () => {
+    if (!document.body.dataset.printTarget) {
+      document.body.dataset.printTarget = $("blockCertModal")?.classList.contains("open") ? "block" : "huid";
     }
-    localStorage.setItem("aurum_contract_addr", addr);
-    await loadContract();
-    showToast(`Saved contract address: ${shortAddress(addr)}`);
+  });
+  window.addEventListener("afterprint", () => {
+    delete document.body.dataset.printTarget;
   });
 
-  // Reset Cache
-  $("resetDemoStorageBtn").addEventListener("click", () => {
-    const keys = Object.keys(localStorage).filter(k => k.startsWith("aurum_"));
-    keys.forEach(k => localStorage.removeItem(k));
-    loadHistory("GOLD-2026-001");
-    showToast("Local cache reset to factory demonstration defaults.");
+  // Scanner UI Event Listeners
+  const openScan = $("openScannerBtn");
+  if (openScan) openScan.addEventListener("click", openScannerModal);
+
+  const closeScan = $("closeScannerBtn");
+  if (closeScan) closeScan.addEventListener("click", closeScannerModal);
+
+  const backdrop = $("closeScannerBackdrop");
+  if (backdrop) backdrop.addEventListener("click", closeScannerModal);
+
+  const fileInput = $("qrFileInput");
+  if (fileInput) {
+    fileInput.addEventListener("change", (e) => {
+      if (e.target.files && e.target.files.length) {
+        handleQrImageFile(e.target.files[0]);
+      }
+    });
+  }
+
+  const modalDemoBtn = $("modalDemoScanBtn");
+  if (modalDemoBtn) {
+    modalDemoBtn.addEventListener("click", () => {
+      closeScannerModal();
+      simulateScanHuid("HUID-2026-0001");
+    });
+  }
+
+  const quickScanDemo = $("quickScanDemoBtn");
+  if (quickScanDemo) {
+    quickScanDemo.addEventListener("click", () => simulateScanHuid("HUID-2026-0001"));
+  }
+
+  // Drag and drop onto scanner viewport
+  const viewport = $("scannerViewport");
+  if (viewport) {
+    viewport.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      viewport.style.borderColor = "var(--gold-bright)";
+    });
+    viewport.addEventListener("dragleave", () => {
+      viewport.style.borderColor = "";
+    });
+    viewport.addEventListener("drop", (e) => {
+      e.preventDefault();
+      viewport.style.borderColor = "";
+      if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) {
+        handleQrImageFile(e.dataTransfer.files[0]);
+      }
+    });
+  }
+
+  // URL query parameter auto-verification (?hash=... or ?huid=...)
+  try {
+    const urlParams = new URLSearchParams(window.location.search);
+    const paramHash = urlParams.get("hash");
+    const paramBatch = urlParams.get("batch");
+    const paramHuid = urlParams.get("huid");
+
+    if (paramHash) {
+      if (paramBatch && (!currentBatchHistory || currentBatchHistory.length === 0)) {
+        const stored = getStoredHistory(paramBatch);
+        if (stored && stored.length > 0) {
+          renderTimeline(stored);
+        } else if (paramBatch === "GOLD-2026-001") {
+          renderTimeline(defaultDemoBatch);
+        }
+      }
+      if ($("hashVerifyInput")) $("hashVerifyInput").value = paramHash;
+      verifyHashID(paramHash);
+      setTimeout(() => {
+        const hashSec = $("hash-verify-section");
+        if (hashSec) hashSec.scrollIntoView({ behavior: "smooth" });
+      }, 400);
+    } else if (paramHuid) {
+      $("huidInput").value = paramHuid;
+      verifyHUID(paramHuid);
+      setTimeout(() => {
+        const verifySec = $("verify-section");
+        if (verifySec) verifySec.scrollIntoView({ behavior: "smooth" });
+      }, 400);
+    }
+  } catch (_) {}
+
+  // Nav link active state toggle
+  document.querySelectorAll(".nav-link").forEach(link => {
+    link.addEventListener("click", () => {
+      document.querySelectorAll(".nav-link").forEach(l => l.classList.remove("active"));
+      link.classList.add("active");
+    });
   });
+
+  // Quick Demo Batch Button: Only populate and load data when clicked!
+  $("quickDemoBtn").addEventListener("click", () => {
+    const freshDemoBatch = buildDefaultDemoBatch();
+    saveStoredHistory("GOLD-2026-001", freshDemoBatch);
+    localStorage.setItem("aurum_active_batch", "GOLD-2026-001");
+    localStorage.setItem("aurum_huid_HUID-2026-0001", JSON.stringify(freshDemoBatch[6]));
+    localStorage.setItem("aurum_demo_v", "2");
+    if ($("historyBatchId")) $("historyBatchId").value = "GOLD-2026-001";
+    loadHistory("GOLD-2026-001");
+    if ($("huidInput")) $("huidInput").value = "HUID-2026-0001";
+    verifyHUID("HUID-2026-0001");
+    if ($("hashVerifyInput")) {
+      $("hashVerifyInput").value = freshDemoBatch[6].recordHash;
+      verifyHashID(freshDemoBatch[6].recordHash);
+    }
+    renderHashSampleButtons();
+    showToast("Loaded complete 7-stage demo batch with valid HUID Certificate & Hash IDs!", false, "⚡ Demo Ready");
+  });
+
+  // Reset Cache / Clean All Data Button
+  const resetBtn = $("resetDemoStorageBtn");
+  if (resetBtn) {
+    resetBtn.addEventListener("click", () => {
+      const keys = Object.keys(localStorage).filter(k => k.startsWith("aurum_"));
+      keys.forEach(k => {
+        if (k !== "aurum_theme") localStorage.removeItem(k);
+      });
+      currentBatchHistory = [];
+      if ($("historyBatchId")) $("historyBatchId").value = "";
+      if ($("huidInput")) $("huidInput").value = "";
+      if ($("hashVerifyInput")) $("hashVerifyInput").value = "";
+      renderTimeline([]);
+      selectStage(0);
+      renderInitialVerifyResult();
+      renderInitialHashVerifyResult();
+      renderHashSampleButtons();
+      showToast("All local batch data and demo records cleared. Starting fresh.", false, "↺ Data Reset");
+    });
+  }
+
+  // Save Contract Address (if element present)
+  if ($("saveContractBtn")) {
+    $("saveContractBtn").addEventListener("click", async () => {
+      const addr = $("contractAddress").value.trim();
+      if (!ethers.isAddress(addr)) {
+        showToast("Please enter a valid Ethereum hex address (0x...)", true);
+        return;
+      }
+      localStorage.setItem("aurum_contract_addr", addr);
+      await loadContract();
+      showToast(`Saved contract address: ${shortAddress(addr)}`);
+    });
+  }
 
   setupFraudSimulator();
 

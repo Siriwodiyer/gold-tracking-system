@@ -1,18 +1,18 @@
-# Aurum Trace 3D — Next-Gen Blockchain Gold Provenance UI
+# Blockchain-Based End-to-End Gold Tracking System Using Smart Contract — Web3 & 3D UI
 
 Unique, professional, neat, and clean 3D UI/UX for the 7-Stage "Mine-to-Finger" Gold Tracking Smart Contract.
 
 ## Features
 
-- **Interactive 3D WebGL Studio (Three.js)**:
+- **Interactive 3D WebGL Provenance Model (Three.js)**:
   - Procedural 3D Gold Bullion Ingot with realistic gold PBR metallic materials and authentic serial engravings.
   - 7-Stage Orbital Constellation with glowing particle beams and animated stage spheres.
-  - Interactive Raycaster: Click or hover on any 3D node to inspect and sync with the stage registration studio.
+  - Interactive Raycaster: Click or hover on any 3D node to inspect and sync with the stage registration section.
   - Camera modes: Constellation View, Bullion View, and 7-Stage Orbit View with auto-rotation.
 - **7-Stage Lifecycle Dashboard**:
   - Interactive stage milestone cards displaying weights, purity assays, ledger block IDs, and hashes.
   - Live Mass-Balance Conservation Flow indicator tracking yield from ore extraction to finished jewelry.
-- **Smart Stage Registration Studio**:
+- **Smart Stage Registration Portal**:
   - Pre-fill sample values with 1-click for instant evaluation.
   - Enforces client-side and on-chain mass-balance verification to prevent illicit gold dilution.
   - Dual Mode: Full Web3 MetaMask contract interaction with graceful prototype fallback.

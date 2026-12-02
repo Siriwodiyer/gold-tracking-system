@@ -1,7 +1,7 @@
 {
   "name": "gold-tracking-7-stage",
   "version": "1.0.0",
-  "description": "Backend and blockchain prototype for a 7-stage blockchain-based end-to-end gold tracking system.",
+  "description": "Backend and blockchain prototype for a 7-stage blockchain-based end-to-end gold tracking system using smart contract.",
   "main": "src/server.js",
   "scripts": {
     "compile": "hardhat compile",
@@ -15,7 +15,9 @@
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
     "ethers": "^6.13.5",
-    "express": "^4.21.2"
+    "express": "^4.21.2",
+    "jsqr": "^1.4.0",
+    "qrcode": "^1.5.4"
   },
   "devDependencies": {
     "@nomicfoundation/hardhat-toolbox": "^7.0.0",

@@ -3,15 +3,15 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="description" content="GoldTrace 3D — Next-Gen 7-Stage Blockchain Gold Tracking and Provenance Platform." />
-  <title>AURUM TRACE 3D | Mine-to-Finger Blockchain Gold Provenance</title>
+  <meta name="description" content="Blockchain-Based End-to-End Gold Tracking System Using Smart Contract — 7-Stage Provenance Platform." />
+  <title>Blockchain-Based End-to-End Gold Tracking System Using Smart Contract</title>
   
   <!-- Modern Luxury & Tech Typography -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800;900&family=Outfit:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
   
-  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="styles.css?v=3" />
 </head>
 <body>
   <!-- Ambient background glow elements -->
@@ -28,22 +28,25 @@
           <span class="crest-atomic">79</span>
         </div>
         <div class="brand-text">
-          <div class="brand-title">AURUM TRACE <span class="badge-3d">3D</span></div>
+          <div class="brand-title">Blockchain-Based End-to-End Gold Tracking System Using Smart Contract</div>
           <div class="brand-subtitle">7-STAGE BLOCKCHAIN PROVENANCE • MINE-TO-FINGER</div>
         </div>
       </div>
 
       <nav class="nav-links">
-        <a href="#viewport-section" class="nav-link active"><span>◈</span> 3D Studio</a>
-        <a href="#lifecycle-section" class="nav-link"><span>∿</span> Lifecycle</a>
+        <a href="#lifecycle-section" class="nav-link active"><span>∿</span> Lifecycle</a>
         <a href="#register-section" class="nav-link"><span>＋</span> Register Stage</a>
         <a href="#verify-section" class="nav-link"><span>✓</span> Verify HUID</a>
         <a href="#fraud-section" class="nav-link"><span>🛡</span> Fraud Shield</a>
+        <a href="#hash-verify-section" class="nav-link"><span>⚿</span> Verify Hash ID</a>
       </nav>
 
       <div class="topbar-actions">
         <button id="quickDemoBtn" class="pill-btn demo-btn" title="Populate full sample demo batch">
           <span class="btn-icon">⚡</span> Quick Demo Data
+        </button>
+        <button id="resetDemoStorageBtn" class="pill-btn reset-data-btn" title="Reset all data back to clean initial state">
+          <span class="btn-icon">↺</span> Reset Data
         </button>
         <button id="themeToggle" class="icon-pill-btn" title="Toggle Obsidian / Pearl Theme" aria-label="Toggle Theme">
           <span id="themeIcon">☀</span>
@@ -54,6 +57,52 @@
         </button>
       </div>
     </header>
+
+    <!-- Sticky / Scroll-Synced Blockchain Stage & Hash ID Monitor HUD -->
+    <aside id="stickyBlockchainHud" class="sticky-blockchain-hud" aria-label="Active Blockchain Stage and Hash Monitor">
+      <div class="hud-inner">
+        <div class="hud-stage-badge" id="hudStageBadge">
+          <span class="hud-stage-icon" id="hudStageIcon">⛏</span>
+          <div class="hud-stage-texts">
+            <span class="hud-stage-overline">ACTIVE BLOCKCHAIN STAGE</span>
+            <span class="hud-stage-title" id="hudStageTitle">Stage 1: Mining Origin (Uncommitted)</span>
+          </div>
+        </div>
+
+        <div class="hud-hash-cluster">
+          <div class="hud-hash-label">
+            <span class="hud-pulse-dot"></span>
+            <span>ACTIVE STAGE HASH ID</span>
+            <span class="hud-block-num" id="hudBlockNum">Uncommitted</span>
+          </div>
+          <div class="hud-hash-display" id="hudHashDisplay" title="Click to copy full cryptographic Hash ID">
+            <span class="hud-hash-code" id="hudHashCode">— (Awaiting Block Creation)</span>
+            <button type="button" class="hud-copy-btn" id="hudCopyBtn" title="Copy Hash ID">
+              <span class="copy-icon">⎘</span>
+              <span class="copy-text">Copy</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="hud-metrics-mini">
+          <div class="hud-mini-metric">
+            <span class="mini-label">Weight</span>
+            <strong id="hudWeight">— g</strong>
+          </div>
+          <div class="hud-mini-metric">
+            <span class="mini-label">Custody</span>
+            <strong id="hudCustody">Pending Registration</strong>
+          </div>
+        </div>
+
+        <div class="hud-pips-container">
+          <span class="hud-pips-label">Chain:</span>
+          <div class="hud-stage-pips" id="hudStagePips">
+            <!-- 7 clickable stage progress pips generated dynamically -->
+          </div>
+        </div>
+      </div>
+    </aside>
 
     <!-- Main Content Flow -->
     <main class="main-viewport">
@@ -90,9 +139,9 @@
           <div class="hero-telemetry-pane">
             <div class="telemetry-header">
               <span class="gold-eyebrow">ACTIVE SUPPLY CHAIN TELEMETRY</span>
-              <h2 id="activeBatchTitle">GOLD-2026-001</h2>
+              <h2 id="activeBatchTitle">No Active Batch</h2>
               <div class="batch-state-pill" id="batchStateBadge">
-                <span class="dot-active"></span> In-Transit / Refining Active
+                <span class="dot-active" style="background:#8e95a5;"></span> Awaiting Registration
               </div>
             </div>
 
@@ -100,23 +149,34 @@
             <div class="telemetry-grid">
               <div class="telem-card">
                 <span class="telem-label">Recorded Weight</span>
-                <div class="telem-val" id="heroWeightVal">1,000.00 <small>g</small></div>
-                <span class="telem-sub" id="heroWeightStage">Stage 1: Mining Origin</span>
+                <div class="telem-val" id="heroWeightVal">— <small>g</small></div>
+                <span class="telem-sub" id="heroWeightStage">No Active Batch</span>
               </div>
               <div class="telem-card">
                 <span class="telem-label">Certified Purity</span>
-                <div class="telem-val gold-accent" id="heroPurityVal">99.50 <small>%</small></div>
+                <div class="telem-val gold-accent" id="heroPurityVal">— <small>%</small></div>
                 <span class="telem-sub">24 Karat Fine Gold</span>
               </div>
               <div class="telem-card">
                 <span class="telem-label">Chain Custody</span>
-                <div class="telem-val" id="heroLocationVal">Karnataka Quarry</div>
-                <span class="telem-sub" id="heroActorVal">Verified Actor</span>
+                <div class="telem-val" id="heroLocationVal">—</div>
+                <span class="telem-sub" id="heroActorVal">No Records</span>
               </div>
               <div class="telem-card">
                 <span class="telem-label">Mass Balance</span>
-                <div class="telem-val text-success" id="heroMassBalanceVal">Balanced (100%)</div>
-                <span class="telem-sub">Conservation Law Enforced</span>
+                <div class="telem-val" id="heroMassBalanceVal">Awaiting Stage 1</div>
+                <span class="telem-sub">Mass Conservation Law</span>
+              </div>
+              <div class="telem-card telem-hash-card" id="heroHashCard">
+                <div class="telem-hash-head">
+                  <span class="telem-label">Active Block Hash ID</span>
+                  <span class="telem-block-chip" id="heroHashBlockChip">Uncommitted</span>
+                </div>
+                <div class="telem-val telem-hash-val" id="heroHashVal">—</div>
+                <div class="telem-hash-footer">
+                  <span class="telem-sub" id="heroHashStage">Genesis Root</span>
+                  <button type="button" class="telem-copy-btn" id="heroCopyHashBtn" title="Copy full Hash ID">⎘ Copy</button>
+                </div>
               </div>
             </div>
 
@@ -124,16 +184,16 @@
             <div class="mass-balance-bar-container">
               <div class="mass-bar-header">
                 <span>Mass Conservation Flow</span>
-                <strong id="massFlowRatio">1000g → 980g → 950g → 300g</strong>
+                <strong id="massFlowRatio">Awaiting stage registration</strong>
               </div>
               <div class="mass-progress-track">
-                <div class="mass-progress-fill" id="massProgressFill" style="width: 95%;"></div>
+                <div class="mass-progress-fill" id="massProgressFill" style="width: 0%;"></div>
               </div>
               <div class="mass-legend">
-                <span>● Ore: 1000g</span>
-                <span>● Refined: 980g</span>
-                <span>● Melted: 950g</span>
-                <span>● Final Product: 300g</span>
+                <span>● Ore: —</span>
+                <span>● Refined: —</span>
+                <span>● Melted: —</span>
+                <span>● Final Product: —</span>
               </div>
             </div>
 
@@ -158,7 +218,7 @@
             <p class="section-sub">Cryptographically linked state transitions recorded forever on the blockchain.</p>
           </div>
           <div class="search-batch-box">
-            <input type="text" id="historyBatchId" placeholder="Enter Batch ID (e.g. GOLD-2026-001)" value="GOLD-2026-001" />
+            <input type="text" id="historyBatchId" placeholder="Enter Batch ID (e.g. GOLD-2026-001)" value="" />
             <button id="searchBatchBtn" class="glow-primary-btn">Query Blockchain</button>
           </div>
         </div>
@@ -196,6 +256,26 @@
             </div>
           </div>
 
+          <!-- Cryptographic Hash Linkage Banner -->
+          <div class="stage-hash-banner" id="stageHashBanner">
+            <div class="hash-banner-icon">⚿</div>
+            <div class="hash-banner-details">
+              <div class="hash-banner-title">
+                <span>STAGE CRYPTOGRAPHIC HASH STATUS</span>
+                <span class="hash-status-badge" id="regHashStatusBadge">⚡ Ready to Generate Block #1 Hash</span>
+              </div>
+              <div class="hash-banner-row">
+                <span class="hash-label-small">Block Hash ID:</span>
+                <code class="hash-code-val" id="regBlockHashVal">Will generate SHA-256 / Keccak-256 cryptographic hash on block write</code>
+                <button type="button" class="mini-copy-btn" id="regCopyHashBtn" title="Copy Hash ID">⎘</button>
+              </div>
+              <div class="hash-banner-row parent-row">
+                <span class="hash-label-small">Parent Hash:</span>
+                <code class="hash-code-val parent-val" id="regParentHashVal">0x0000000000000000000000000000000000000000000000000000000000000000 (Genesis Root)</code>
+              </div>
+            </div>
+          </div>
+
           <!-- Registration Form -->
           <form id="stageForm" class="stage-form-grid">
             <!-- Dynamic Form Inputs Generated by JS -->
@@ -227,13 +307,17 @@
           <div class="search-huid-panel">
             <label for="huidInput" class="panel-label">Enter 6-to-14 character Hallmark Unique ID</label>
             <div class="huid-input-group">
-              <input type="text" id="huidInput" placeholder="e.g. HUID-2026-0001" value="HUID-2026-0001" />
+              <input type="text" id="huidInput" placeholder="e.g. HUID-2026-0001" value="" />
               <button id="verifyBtn" class="glow-primary-btn">Verify Authenticity</button>
+              <button id="openScannerBtn" type="button" class="pill-btn scan-trigger-btn" title="Open Hallmark QR Code Camera Scanner">
+                <span class="btn-icon">📷</span> Scan QR
+              </button>
             </div>
             <div class="quick-tags">
               <span>Try samples:</span>
               <button class="tag-btn" data-huid="HUID-2026-0001">HUID-2026-0001 (Valid)</button>
               <button class="tag-btn" data-huid="HUID-FAKE-9999">HUID-FAKE-9999 (Invalid)</button>
+              <button id="quickScanDemoBtn" type="button" class="tag-btn" style="border-color: var(--gold-primary); color: var(--gold-bright);">⚡ Test Scan Demo</button>
             </div>
           </div>
 
@@ -293,33 +377,49 @@
         </div>
       </section>
 
-      <!-- Contract & Settings Drawer / Footer Section -->
-      <section class="section-container settings-section">
-        <div class="settings-card">
-          <div class="settings-header">
-            <div>
-              <span class="gold-eyebrow">ETHEREUM / LOCALHOST CONNECTION</span>
-              <h3>Smart Contract Target</h3>
+      <!-- Section: Cryptographic Block Hash ID Verification Hub -->
+      <section class="section-container" id="hash-verify-section">
+        <div class="section-head">
+          <div>
+            <span class="gold-eyebrow">CRYPTOGRAPHIC INTEGRITY & AUDIT ENGINE</span>
+            <h2 class="section-title">Cryptographic Block Hash ID Verification</h2>
+            <p class="section-sub">Validate, trace, and audit each and every Keccak-256 / SHA-256 Block Hash ID across the 7-stage blockchain.</p>
+          </div>
+        </div>
+
+        <div class="hash-verify-card">
+          <div class="hash-input-pane">
+            <label for="hashVerifyInput" class="panel-label">Enter or paste 256-bit Cryptographic Block Hash ID (0x...)</label>
+            <div class="hash-input-group">
+              <input type="text" id="hashVerifyInput" placeholder="Paste or type any 66-character Hash ID (e.g. 0x3a4b9102c918ef18374a2b947c94172f38d94821a7c3b940e729a84b91e0a241)..." spellcheck="false" autocomplete="off" />
+              <button id="verifyHashBtn" type="button" class="glow-primary-btn">
+                <span>🔍</span> Verify Hash ID
+              </button>
+              <button id="pasteActiveHashBtn" type="button" class="pill-btn" title="Paste the Hash ID of the currently selected stage">
+                <span>⎘</span> Paste Current Hash
+              </button>
+              <button id="clearHashInputBtn" type="button" class="icon-pill-btn" title="Clear input">✕</button>
             </div>
-            <div class="network-badge" id="networkPill">
-              <span class="dot-network"></span> Standalone Web3 / Local Node
+
+            <div class="hash-quick-samples">
+              <span class="samples-label">Quick Test Hashes:</span>
+              <div class="samples-buttons" id="hashSampleButtons">
+                <!-- Dynamically populated by app.js -->
+              </div>
             </div>
           </div>
-          <div class="settings-row">
-            <input type="text" id="contractAddress" placeholder="Paste deployed GoldTracking address (0x...)" />
-            <button id="saveContractBtn" class="pill-btn">Save Contract</button>
-            <button id="resetDemoStorageBtn" class="pill-btn" title="Reset local batch state">Reset Local Cache</button>
+
+          <!-- Cryptographic Hash Verification Dossier Output -->
+          <div id="hashVerifyResult" class="hash-verify-dossier-container">
+            <!-- Dynamic Verification Output rendered by app.js -->
           </div>
-          <p class="settings-note">
-            Targeting Solidity <code>0.8.24</code> contract. You can deploy in Remix (via Injected Provider MetaMask) or using <code>npx hardhat node</code>, then paste the contract address above.
-          </p>
         </div>
       </section>
 
       <!-- Footer -->
       <footer class="app-footer">
         <div class="footer-left">
-          <strong>AURUM TRACE 3D</strong> • Blockchain-Based End-to-End Gold Tracking System Using Smart Tracking
+          <strong>Blockchain-Based End-to-End Gold Tracking System Using Smart Contract</strong>
         </div>
         <div class="footer-right">
           <span>7-Stage Cryptographic State Machine</span> • <span>Solidity 0.8.24</span>
@@ -337,13 +437,147 @@
     </div>
   </div>
 
+  <!-- Interactive QR Code Scanner Modal -->
+  <div id="qrScannerModal" class="scanner-modal" aria-hidden="true">
+    <div class="scanner-modal-backdrop" id="closeScannerBackdrop"></div>
+    <div class="scanner-modal-dialog">
+      <div class="scanner-header">
+        <div class="scanner-title-group">
+          <span class="scanner-icon">📷</span>
+          <div>
+            <h3>Hallmark QR Code Scanner</h3>
+            <p>Point camera at jewelry certificate QR code or upload an image</p>
+          </div>
+        </div>
+        <button type="button" class="scanner-close-btn" id="closeScannerBtn" aria-label="Close Scanner">✕</button>
+      </div>
+
+      <div class="scanner-body">
+        <!-- Viewfinder viewport -->
+        <div class="scanner-viewport" id="scannerViewport">
+          <video id="scannerVideo" playsinline autoplay muted></video>
+          <canvas id="scannerCanvas" style="display:none;"></canvas>
+          
+          <!-- Targeting reticle & animated laser -->
+          <div class="scanner-reticle" id="scannerReticle">
+            <div class="reticle-corner tl"></div>
+            <div class="reticle-corner tr"></div>
+            <div class="reticle-corner bl"></div>
+            <div class="reticle-corner br"></div>
+            <div class="scanner-laser"></div>
+          </div>
+
+          <!-- Scanner status overlay -->
+          <div id="scannerStatusOverlay" class="scanner-overlay">
+            <span id="scannerStatusText">Initializing camera…</span>
+          </div>
+        </div>
+
+        <!-- Scanner controls & upload -->
+        <div class="scanner-controls">
+          <label for="qrFileInput" class="scanner-upload-btn">
+            <span>📁</span> Upload / Pick QR Image
+          </label>
+          <input type="file" id="qrFileInput" accept="image/*" style="display:none;" />
+
+          <button type="button" id="toggleCameraFacingBtn" class="pill-btn" style="display:none;">
+            <span>🔄</span> Flip Camera
+          </button>
+
+          <button type="button" id="modalDemoScanBtn" class="pill-btn demo-scan-btn">
+            <span>⚡</span> Scan Sample (HUID-2026-0001)
+          </button>
+        </div>
+
+        <div class="scanner-footer-note">
+          <span>🛡</span> Instant cryptographic verification • Powered by HTML5 BarcodeDetector & jsQR
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Stage 7 HUID Completion & Reveal Modal Dialog -->
+  <div id="huidSuccessModal" class="huid-modal" aria-hidden="true">
+    <div class="huid-modal-backdrop" id="closeHuidModalBackdrop"></div>
+    <div class="huid-modal-dialog">
+      <div class="huid-modal-header">
+        <div class="huid-header-badge">
+          <span class="huid-header-icon">👑</span>
+          <div>
+            <h3>Stage 7 Provenance Finalized!</h3>
+            <p>Hallmark Unique ID (HUID) Assigned &amp; Committed to Blockchain</p>
+          </div>
+        </div>
+        <button type="button" class="huid-close-btn" id="closeHuidModalBtn" aria-label="Close Modal">✕</button>
+      </div>
+
+      <div class="huid-modal-body">
+        <div class="huid-hero-box">
+          <span class="huid-hero-eyebrow">OFFICIAL HALLMARK UNIQUE ID (HUID)</span>
+          <div class="huid-hero-value" id="modalHuidValue">HUID-2026-0001</div>
+          <button type="button" class="huid-hero-copy-btn" id="modalCopyHuidBtn">
+            <span class="copy-icon">⎘</span> <span id="modalCopyHuidText">Copy HUID</span>
+          </button>
+        </div>
+
+        <div class="huid-meta-grid">
+          <div class="huid-meta-item">
+            <span class="huid-meta-label">Certified Weight</span>
+            <strong id="modalHuidWeight">300 g</strong>
+          </div>
+          <div class="huid-meta-item">
+            <span class="huid-meta-label">Gold Purity</span>
+            <strong id="modalHuidPurity" class="gold-bright">99.50% (24K)</strong>
+          </div>
+          <div class="huid-meta-item">
+            <span class="huid-meta-label">Batch ID</span>
+            <strong id="modalHuidBatch">GOLD-2026-001</strong>
+          </div>
+          <div class="huid-meta-item">
+            <span class="huid-meta-label">Final Block</span>
+            <strong id="modalHuidBlock">Block #7</strong>
+          </div>
+        </div>
+
+        <div class="huid-hash-box">
+          <div class="huid-hash-head">
+            <span>Cryptographic Block Hash ID</span>
+            <button type="button" class="mini-copy-btn" id="modalCopyHashBtn" title="Copy Hash ID">⎘ Copy</button>
+          </div>
+          <code class="huid-hash-code" id="modalHuidHash">0x01a8274c91829384b18274a91829384b18294c718294a81b284c91829384b182</code>
+        </div>
+
+        <div class="huid-modal-actions">
+          <button type="button" id="modalVerifyHuidNowBtn" class="glow-primary-btn large-btn full-width">
+            <span>✓</span> Verify HUID &amp; View Official Certificate
+          </button>
+          <button type="button" id="modalAuditHashNowBtn" class="pill-btn full-width">
+            <span>⚿</span> Audit Block Hash in Hash Verification Hub
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Gold Block Provenance Certificate & QR Modal -->
+  <div id="blockCertModal" class="huid-modal block-cert-modal" aria-hidden="true">
+    <div class="huid-modal-backdrop" id="closeBlockCertBackdrop"></div>
+    <div class="block-cert-dialog">
+      <button type="button" class="huid-close-btn block-cert-close-btn cert-print-hide" id="closeBlockCertBtn" aria-label="Close Certificate">✕</button>
+      <div id="blockCertContainer"></div>
+    </div>
+  </div>
+
   <!-- Three.js CDN -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
   <!-- Ethers.js v6 UMD CDN -->
   <script src="https://cdn.jsdelivr.net/npm/ethers@6.15.0/dist/ethers.umd.min.js"></script>
+  <!-- Standalone QR Code Generator & Scanner Libraries -->
+  <script src="qrcode.min.js"></script>
+  <script src="jsqr.min.js"></script>
   <!-- 3D Scene Controller -->
   <script src="three-scene.js"></script>
   <!-- Main Application Logic -->
-  <script src="app.js"></script>
+  <script src="app.js?v=3"></script>
 </body>
 </html>

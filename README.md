@@ -1,6 +1,6 @@
-# Gold Tracking System
+# Blockchain-Based End-to-End Gold Tracking System Using Smart Contract
 
-> **Final Year Project: Blockchain-Based End-to-End Gold Tracking System Using Smart Tracking**
+> **Final Year Project: Blockchain-Based End-to-End Gold Tracking System Using Smart Contract**
 > 
 > *A transparent, immutable, and fraud-resistant provenance tracking platform covering the complete "Mine-to-Finger" lifecycle.*
 
@@ -8,7 +8,7 @@
 
 ## 🌟 Overview
 
-The **Gold Tracking System** is a decentralized provenance and mass-balance conservation tracking solution implemented on Ethereum/EVM-compatible smart contracts. It tracks gold batches through every critical step of transformation and custody transfer:
+The **Blockchain-Based End-to-End Gold Tracking System** is a decentralized provenance and mass-balance conservation tracking solution implemented on Ethereum/EVM-compatible smart contracts. It tracks gold batches through every critical step of transformation and custody transfer:
 
 1. **⛏ Mining Origin**: Logs initial ore extraction, mining concession permits, and batch creation.
 2. **🚚 Secure Transport**: Custody transfers, GPS checkpoints, and tamper-evident security seals.
@@ -23,7 +23,7 @@ The **Gold Tracking System** is a decentralized provenance and mass-balance cons
 ## 🛡 Key Features
 
 - **Mass-Balance Violation Prevention**: The smart contract mathematically enforces conservation of mass, preventing fraudulent injection of unregistered or illicit gold into the supply chain.
-- **Interactive 3D WebGL Provenance Studio (Three.js)**:
+- **Interactive 3D WebGL Provenance Model (Three.js)**:
   - Procedural 3D Gold Bullion Ingot with PBR metallic reflections and serial engravings.
   - 7-Stage Orbital Constellation with animated particle beams and raycast interactivity.
 - **Web3 & MetaMask Integration**: Direct smart contract invocation with fallback prototype preview mode.

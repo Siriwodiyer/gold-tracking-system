@@ -1,6 +1,6 @@
 # Gold Tracking — 7 Stage Blockchain Prototype
 
-Project: **Blockchain-Based End-to-End Gold Tracking System Using Smart Tracking**
+Project: **Blockchain-Based End-to-End Gold Tracking System Using Smart Contract**
 
 This prototype follows the project's Mine-to-Finger lifecycle:
 
