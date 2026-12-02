@@ -1287,7 +1287,7 @@ body {
 
 .cert-body-grid {
   display: grid;
-  grid-template-columns: 1fr 140px;
+  grid-template-columns: 1fr 185px;
   gap: 28px;
   align-items: center;
   margin-bottom: 26px;
@@ -1333,8 +1333,8 @@ body {
 }
 
 .qr-frame {
-  width: 120px;
-  height: 120px;
+  width: 164px;
+  height: 164px;
   background: #ffffff;
   padding: 8px;
   border-radius: var(--radius-md);
@@ -1344,9 +1344,14 @@ body {
   justify-content: center;
 }
 
-.qr-frame svg {
+.qr-frame svg,
+.qr-frame img {
   width: 100%;
   height: 100%;
+  display: block;
+  border-radius: 4px;
+  image-rendering: crisp-edges;
+  image-rendering: pixelated;
 }
 
 .qr-caption {
@@ -3222,4 +3227,52 @@ body {
   .cert-footer-bar b {
     color: #14171f !important;
   }
+}
+
+/* ==========================================================================
+   QR CERTIFICATE-ONLY PRESENTATION VIEW (?huid=...&cert=1)
+   ========================================================================== */
+body.cert-only-view .topbar,
+body.cert-only-view .sticky-blockchain-hud,
+body.cert-only-view #viewport-section,
+body.cert-only-view #lifecycle-section,
+body.cert-only-view #register-section,
+body.cert-only-view #fraud-section,
+body.cert-only-view #hash-verify-section,
+body.cert-only-view #verify-section .section-head,
+body.cert-only-view #verify-section .search-huid-panel,
+body.cert-only-view .app-footer {
+  display: none !important;
+}
+
+body.cert-only-view .app-shell {
+  max-width: 960px;
+  padding: 28px 20px 48px;
+}
+
+body.cert-only-view #verify-section {
+  margin: 0;
+}
+
+.cert-view-topbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+  padding: 10px 16px;
+  border-radius: var(--radius-md);
+  background: var(--bg-card);
+  border: 1px solid var(--surface-border-gold);
+}
+
+.cert-view-status {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--success);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
 }

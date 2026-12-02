@@ -1311,8 +1311,8 @@ function parseQrPayload(rawText) {
   return { type: "huid", huid: extractHuidFromRaw(str) };
 }
 
-function onQrDetected(rawText) {
-  if (!isScanning) return;
+function onQrDetected(rawText, force = false) {
+  if (!isScanning && !force) return;
   isScanning = false;
   if (scannerAnimId) {
     cancelAnimationFrame(scannerAnimId);
@@ -1442,7 +1442,7 @@ async function scanVideoFrame() {
         ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
         const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
         const code = jsQR(imgData.data, imgData.width, imgData.height, {
-          inversionAttempts: "dontInvert"
+          inversionAttempts: "attemptBoth"
         });
         if (code && code.data) {
           onQrDetected(code.data);
@@ -1476,7 +1476,7 @@ function handleQrImageFile(file) {
         try {
           const barcodes = await barcodeDetector.detect(canvas);
           if (barcodes && barcodes.length > 0) {
-            onQrDetected(barcodes[0].rawValue);
+            onQrDetected(barcodes[0].rawValue, true);
             return;
           }
         } catch (_) {}
@@ -1484,9 +1484,11 @@ function handleQrImageFile(file) {
 
       if (typeof jsQR !== "undefined") {
         const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-        const code = jsQR(imgData.data, imgData.width, imgData.height);
+        const code = jsQR(imgData.data, imgData.width, imgData.height, {
+          inversionAttempts: "attemptBoth"
+        });
         if (code && code.data) {
-          onQrDetected(code.data);
+          onQrDetected(code.data, true);
           return;
         }
       }
@@ -1523,40 +1525,39 @@ window.simulateScanBlock = function(hash, blockId) {
   }
 };
 
+const PUBLIC_HOSTED_URL = "https://siriwodiyer.github.io/gold-tracking-system/";
+
+function getQrBaseUrl() {
+  if (
+    window.location &&
+    window.location.protocol.startsWith("http") &&
+    window.location.hostname !== "localhost" &&
+    window.location.hostname !== "127.0.0.1"
+  ) {
+    return `${window.location.origin}${window.location.pathname}`;
+  }
+  return PUBLIC_HOSTED_URL;
+}
+
 function buildHuidQrPayload(huid, record = null) {
   const clean = String(huid || "").trim();
-  if (window.location && window.location.protocol.startsWith("http")) {
-    const url = new URL(window.location.href);
-    url.search = "";
-    url.hash = "verify-section";
-    url.searchParams.set("huid", clean);
-    if (record) {
-      if (record.batchId) url.searchParams.set("b", record.batchId);
-      if (record.weightGrams !== undefined) url.searchParams.set("w", String(record.weightGrams));
-      if (record.purityBps !== undefined) url.searchParams.set("p", String(record.purityBps));
-      if (record.location) url.searchParams.set("l", record.location);
-      if (record.timestamp) url.searchParams.set("t", String(record.timestamp));
-      if (record.blockId) url.searchParams.set("blk", String(record.blockId));
-      if (record.recordHash) url.searchParams.set("h", record.recordHash);
-      if (record.actor) url.searchParams.set("a", record.actor);
-    }
-    return url.toString();
+  const baseUrl = getQrBaseUrl();
+  const url = new URL(baseUrl);
+  url.searchParams.set("huid", clean);
+  url.searchParams.set("cert", "1");
+
+  // Keep HUID-2026-0001 ultra-compact (33x33 QR modules) so phones scan effortlessly;
+  // for custom user-registered certificates, embed compact provenance params for cross-device scan.
+  if (record && clean !== "HUID-2026-0001") {
+    if (record.batchId) url.searchParams.set("b", record.batchId);
+    if (record.weightGrams !== undefined) url.searchParams.set("w", String(record.weightGrams));
+    if (record.purityBps !== undefined) url.searchParams.set("p", String(record.purityBps));
+    if (record.location) url.searchParams.set("l", String(record.location).slice(0, 40));
+    if (record.timestamp) url.searchParams.set("t", String(record.timestamp));
+    if (record.blockId) url.searchParams.set("blk", String(record.blockId));
+    if (record.recordHash) url.searchParams.set("h", record.recordHash);
   }
-  if (record && record.recordHash) {
-    return [
-      "HUID",
-      clean,
-      record.batchId || "GOLD-2026-001",
-      record.weightGrams ?? 300,
-      record.purityBps ?? 9950,
-      String(record.location || "Certified Retail Vault").replace(/\|/g, " "),
-      record.timestamp || Math.floor(Date.now() / 1000),
-      record.blockId || 7,
-      record.recordHash,
-      record.actor || "0x14dC79964da2C08b23698B3D3cc7Ca32193d9955"
-    ].join("|");
-  }
-  return `HUID:${clean}`;
+  return url.toString();
 }
 
 function buildBlockQrPayload(record) {
@@ -1568,10 +1569,13 @@ function buildBlockQrPayload(record) {
   const hash = record.recordHash || computeStageHash(record);
   const batchId = record.batchId || "GOLD-2026-001";
   const blockId = record.blockId || (Number(record.stage) + 1);
-  if (window.location && window.location.protocol.startsWith("http")) {
-    return `${window.location.origin}${window.location.pathname}?hash=${encodeURIComponent(hash)}&batch=${encodeURIComponent(batchId)}&block=${encodeURIComponent(blockId)}#hash-verify-section`;
-  }
-  return `GOLDBLOCK|${batchId}|${blockId}|${hash}`;
+  const baseUrl = getQrBaseUrl();
+  const url = new URL(baseUrl);
+  url.searchParams.set("hash", hash);
+  url.searchParams.set("batch", batchId);
+  url.searchParams.set("block", String(blockId));
+  url.hash = "hash-verify-section";
+  return url.toString();
 }
 
 async function generateQrSvg(payload) {
@@ -1579,10 +1583,10 @@ async function generateQrSvg(payload) {
     if (typeof QRCode !== "undefined" && QRCode.toString) {
       return await QRCode.toString(String(payload || ""), {
         type: "svg",
-        margin: 2,
+        margin: 3,
         errorCorrectionLevel: "M",
         color: {
-          dark: "#12151e",
+          dark: "#000000",
           light: "#ffffff"
         }
       });
@@ -1596,11 +1600,11 @@ async function generateQrSvg(payload) {
 async function generateQrDataUrl(payload) {
   if (typeof QRCode !== "undefined" && QRCode.toDataURL) {
     return await QRCode.toDataURL(String(payload || ""), {
-      width: 400,
+      width: 420,
       margin: 3,
       errorCorrectionLevel: "M",
       color: {
-        dark: "#12151e",
+        dark: "#000000",
         light: "#ffffff"
       }
     });
@@ -1637,8 +1641,23 @@ window.downloadBlockQr = async function(stageIdx) {
 };
 
 async function generateCrispSVGQR(content, record = null) {
-  return await generateQrSvg(buildHuidQrPayload(content, record));
+  const payload = buildHuidQrPayload(content, record);
+  try {
+    const dataUrl = await generateQrDataUrl(payload);
+    return `<img src="${dataUrl}" alt="Hallmark Certificate QR Code for ${escapeHtml(content)}" />`;
+  } catch (_) {
+    return await generateQrSvg(payload);
+  }
 }
+
+window.exitCertOnlyView = function() {
+  document.body.classList.remove("cert-only-view");
+  try {
+    const u = new URL(window.location.href);
+    u.searchParams.delete("cert");
+    window.history.replaceState({}, "", u.toString());
+  } catch (_) {}
+};
 
 window.printCertificate = function(target = "huid") {
   const targetMode = target === "block" ? "block" : "huid";
@@ -1686,7 +1705,13 @@ async function openBlockCertificateModalForRecord(record, parentHash = "0x000000
   const formattedRecordedDate = formatBlockTimestamp(record.timestamp);
   const purityPct = record.purityBps ? `${(record.purityBps / 100).toFixed(2)}% (24K)` : "Raw Assay Pending";
   const qrPayload = buildBlockQrPayload(record);
-  const qrSvg = await generateQrSvg(qrPayload);
+  let qrMarkup = "";
+  try {
+    const dataUrl = await generateQrDataUrl(qrPayload);
+    qrMarkup = `<img src="${dataUrl}" alt="Block #${record.blockId} QR Code" />`;
+  } catch (_) {
+    qrMarkup = await generateQrSvg(qrPayload);
+  }
   const safeBatch = String(record.batchId || "batch").replace(/[^A-Za-z0-9_-]/g, "_");
   const qrFilename = `${safeBatch}-Block-${record.blockId}-QR.png`;
 
@@ -1758,7 +1783,7 @@ async function openBlockCertificateModalForRecord(record, parentHash = "0x000000
 
         <div class="cert-qr-pane">
           <div class="qr-frame" id="blockCertQrFrame" title="Valid scannable QR Code for Block #${record.blockId}">
-            ${qrSvg}
+            ${qrMarkup}
           </div>
           <button type="button" class="qr-scan-test-btn" id="blockCertTestScanBtn">
             <span>📷</span> Test In-App Scan
@@ -1937,7 +1962,18 @@ async function verifyHUID(huidParam, qrRecord = null) {
   const purityPct = ((record.purityBps || 9950) / 100).toFixed(2);
   const qrSvg = await generateCrispSVGQR(huid, record);
 
+  const isCertOnly = document.body.classList.contains("cert-only-view");
   container.innerHTML = `
+    ${isCertOnly ? `
+    <div class="cert-view-topbar no-print">
+      <div class="cert-view-status">
+        <span>✓</span> Official Blockchain Certificate Verified via QR
+      </div>
+      <button type="button" class="pill-btn" onclick="exitCertOnlyView()">
+        ← Open Full 7-Stage Tracking Dashboard
+      </button>
+    </div>
+    ` : ""}
     <div class="luxury-cert-card">
       <div class="cert-guilloche-frame"></div>
       <div class="cert-shimmer"></div>
@@ -2704,13 +2740,11 @@ function setupApp() {
     const paramHuid = urlParams.get("huid");
 
     if (paramHuid) {
+      document.body.classList.add("cert-only-view");
       const qrRecord = buildQrRecordFromSearchParams(urlParams, paramHuid);
       if ($("huidInput")) $("huidInput").value = paramHuid;
       verifyHUID(paramHuid, qrRecord);
-      setTimeout(() => {
-        const verifySec = $("verify-section");
-        if (verifySec) verifySec.scrollIntoView({ behavior: "smooth" });
-      }, 400);
+      window.scrollTo({ top: 0, behavior: "instant" });
     } else if (paramHash) {
       if (paramBatch && (!currentBatchHistory || currentBatchHistory.length === 0)) {
         const stored = getStoredHistory(paramBatch);
