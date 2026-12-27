@@ -326,11 +326,39 @@ function buildDefaultDemoBatch() {
 
 const defaultDemoBatch = buildDefaultDemoBatch();
 
+function normalizePrototypeBlockIds(history) {
+  if (!Array.isArray(history)) return { history: [], changed: false };
+  let changed = false;
+  const normalized = history.map(item => {
+    const stageIdx = Number(item.stage);
+    if (!Number.isFinite(stageIdx) || stageIdx < 0 || stageIdx > 6) return item;
+    const expectedBlockId = stageIdx + 1;
+    const expectedParentId = stageIdx;
+    if (Number(item.blockId) !== expectedBlockId || Number(item.parentBlockId) !== expectedParentId) {
+      changed = true;
+      return {
+        ...item,
+        blockId: expectedBlockId,
+        parentBlockId: expectedParentId
+      };
+    }
+    return item;
+  });
+  return { history: normalized, changed };
+}
+
 function getStoredHistory(batchId) {
   if (!batchId) return [];
   const custom = localStorage.getItem(`aurum_batch_${batchId}`);
   if (custom) {
-    try { return JSON.parse(custom); } catch (_) {}
+    try {
+      const parsed = JSON.parse(custom);
+      const { history, changed } = normalizePrototypeBlockIds(parsed);
+      if (changed) {
+        saveStoredHistory(batchId, history);
+      }
+      return history;
+    } catch (_) {}
   }
   return [];
 }
@@ -1046,9 +1074,11 @@ async function submitStage(event) {
   // 2. Standalone Prototype Execution with Cryptographic Keccak-256 Hash
   setTimeout(() => {
     const currentHist = getStoredHistory(batchId);
-    const newBlockId = currentHist.length + 1;
-    const parentRecord = currentHist.length > 0 ? currentHist[currentHist.length - 1] : null;
-    const parentId = parentRecord ? parentRecord.blockId : 0;
+    const newBlockId = stage.id + 1;
+    const parentRecord = stage.id > 0
+      ? (currentHist.find(h => Number(h.stage) === stage.id - 1) || null)
+      : null;
+    const parentId = stage.id > 0 ? stage.id : 0;
     const parentHash = parentRecord ? parentRecord.recordHash : "0x0000000000000000000000000000000000000000000000000000000000000000";
 
     // Handle Stage 7 HUID auto-generation if blank
