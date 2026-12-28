@@ -753,14 +753,22 @@ function updateStageHashBanner(stageIdx, history = currentBatchHistory) {
 }
 
 function updateTelemetryForStage(stageIdx, history = currentBatchHistory) {
+  const legendEl = $("massLegend") || document.querySelector(".mass-legend");
+  const puritySubEl = $("heroPuritySub");
+  const massBalanceEl = $("heroMassBalanceVal");
+
   if (!history || history.length === 0) {
     if ($("activeBatchTitle")) $("activeBatchTitle").textContent = "No Active Batch";
     if ($("heroWeightVal")) $("heroWeightVal").innerHTML = "— <small>g</small>";
     if ($("heroWeightStage")) $("heroWeightStage").textContent = "No Active Batch";
     if ($("heroPurityVal")) $("heroPurityVal").innerHTML = "— <small>%</small>";
+    if (puritySubEl) puritySubEl.textContent = "24 Karat Fine Gold";
     if ($("heroLocationVal")) $("heroLocationVal").textContent = "—";
     if ($("heroActorVal")) $("heroActorVal").textContent = "No Records";
-    if ($("heroMassBalanceVal")) $("heroMassBalanceVal").textContent = "Awaiting Stage 1";
+    if (massBalanceEl) {
+      massBalanceEl.textContent = "Awaiting Stage 1";
+      massBalanceEl.style.color = "";
+    }
     if ($("heroHashVal")) {
       $("heroHashVal").textContent = "—";
       $("heroHashVal").title = "";
@@ -769,6 +777,14 @@ function updateTelemetryForStage(stageIdx, history = currentBatchHistory) {
     if ($("heroHashStage")) $("heroHashStage").textContent = "Genesis Root";
     if ($("massProgressFill")) $("massProgressFill").style.width = "0%";
     if ($("massFlowRatio")) $("massFlowRatio").textContent = "Awaiting stage registration";
+    if (legendEl) {
+      legendEl.innerHTML = `
+        <span>● Ore: —</span>
+        <span>● Refined: —</span>
+        <span>● Melted: —</span>
+        <span>● Final Product: —</span>
+      `;
+    }
     if ($("batchStateBadge")) $("batchStateBadge").innerHTML = `<span class="dot-active" style="background:#8e95a5;"></span> Awaiting Registration`;
     return;
   }
@@ -782,7 +798,14 @@ function updateTelemetryForStage(stageIdx, history = currentBatchHistory) {
 
   const purity = Number(stageRecord.purityBps);
   if ($("heroPurityVal")) {
-    $("heroPurityVal").innerHTML = purity ? `${(purity / 100).toFixed(2)} <small>%</small>` : "99.50 <small>%</small>";
+    $("heroPurityVal").innerHTML = purity > 0
+      ? `${(purity / 100).toFixed(2)} <small>%</small>`
+      : `Raw Ore`;
+  }
+  if (puritySubEl) {
+    puritySubEl.textContent = purity >= 9950
+      ? "24 Karat Fine Gold"
+      : (purity > 0 ? "Certified Assay Purity" : "Assay Pending Refining");
   }
 
   if ($("heroLocationVal")) $("heroLocationVal").textContent = stageRecord.location || "Karnataka Origin";
@@ -800,14 +823,35 @@ function updateTelemetryForStage(stageIdx, history = currentBatchHistory) {
     $("heroHashBlockChip").textContent = stageRecord.blockId ? `Block #${stageRecord.blockId}` : `Pending`;
   }
 
-  // Mass Balance Progress Bar
-  const miningWeight = history.find(h => Number(h.stage) === 0)?.weightGrams || 1000;
+  // Mass Balance Progress Bar & Compliance Value
+  const miningWeight = history.find(h => Number(h.stage) === 0)?.weightGrams || stageRecord.weightGrams || 1000;
   const currentWeight = stageRecord.weightGrams;
   const ratio = Math.min(100, Math.round((currentWeight / miningWeight) * 100));
   if ($("massProgressFill")) $("massProgressFill").style.width = `${ratio}%`;
 
+  const melterW = history.find(h => Number(h.stage) === 4)?.weightGrams;
+  const mfgW = history.find(h => Number(h.stage) === 5)?.weightGrams;
+  const isMassCompliant = currentWeight <= miningWeight && (!melterW || !mfgW || mfgW <= melterW);
+  if (massBalanceEl) {
+    massBalanceEl.textContent = isMassCompliant ? `✓ Compliant (${ratio}%)` : "✕ Violation";
+    massBalanceEl.style.color = isMassCompliant ? "var(--success)" : "var(--danger)";
+  }
+
   const stageWeights = history.map(h => `${h.weightGrams}g`).join(" → ");
   if ($("massFlowRatio")) $("massFlowRatio").textContent = stageWeights;
+
+  if (legendEl) {
+    const oreW = history.find(h => Number(h.stage) === 0)?.weightGrams;
+    const refinedW = history.find(h => Number(h.stage) === 2)?.weightGrams;
+    const meltedW = history.find(h => Number(h.stage) === 4)?.weightGrams;
+    const finalW = history.find(h => Number(h.stage) === 6)?.weightGrams ?? history.find(h => Number(h.stage) === 5)?.weightGrams;
+    legendEl.innerHTML = `
+      <span>● Ore: ${oreW ? oreW.toLocaleString() + "g" : "—"}</span>
+      <span>● Refined: ${refinedW ? refinedW.toLocaleString() + "g" : "—"}</span>
+      <span>● Melted: ${meltedW ? meltedW.toLocaleString() + "g" : "—"}</span>
+      <span>● Final Product: ${finalW ? finalW.toLocaleString() + "g" : "—"}</span>
+    `;
+  }
 
   if ($("batchStateBadge")) {
     $("batchStateBadge").innerHTML = `<span class="dot-active"></span> Stage ${Number(stageRecord.stage) + 1} (${stageMeta?.name}) Verified`;
@@ -818,6 +862,7 @@ function updateTelemetryForStage(stageIdx, history = currentBatchHistory) {
 // TIMELINE RENDERING
 // -----------------------------------------------------------------------------
 let timelineRenderToken = 0;
+let activeStageScope = null;
 
 function escapeHtml(value) {
   return String(value ?? "")
@@ -828,6 +873,13 @@ function escapeHtml(value) {
     .replace(/'/g, "&#39;");
 }
 
+window.clearStageScopeAndShowAll = function(batchId) {
+  activeStageScope = null;
+  if (batchId) {
+    loadHistory(batchId);
+  }
+};
+
 function renderTimeline(history = []) {
   currentBatchHistory = history;
   const container = $("timeline");
@@ -835,7 +887,20 @@ function renderTimeline(history = []) {
   const byStage = new Map(history.map(item => [Number(item.stage), item]));
   const renderToken = ++timelineRenderToken;
 
-  container.innerHTML = stages.map((s, i) => {
+  const scopeBannerHtml = activeStageScope && activeStageScope.fullCount > history.length
+    ? `
+      <div class="stage-scope-banner">
+        <div>
+          <span>📷</span> <strong>QR Stage Scope Active:</strong> Showing provenance data up to <strong>Stage ${activeStageScope.maxStage + 1}</strong> (${history.length} of ${activeStageScope.fullCount} recorded stages).
+        </div>
+        <button type="button" class="pill-btn" onclick="clearStageScopeAndShowAll('${escapeHtml(activeStageScope.batchId)}')">
+          ↺ Show All ${activeStageScope.fullCount} Stages
+        </button>
+      </div>
+    `
+    : "";
+
+  container.innerHTML = scopeBannerHtml + stages.map((s, i) => {
     const item = byStage.get(i);
     const isDone = Boolean(item);
     const isActive = i === selectedStage;
@@ -1104,22 +1169,23 @@ async function submitStage(event) {
       actor: signer ? (signer.address || "0xMyWallet") : "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
     };
 
+    // Generate authentic cryptographic Keccak-256 Hash ID BEFORE saving HUID index
+    const newHash = computeStageHash(newRecord, parentHash);
+    newRecord.recordHash = newHash;
+    newRecord.hashId = newHash;
+
     if (stage.id === 6) {
       newRecord.huid = finalHuid;
       localStorage.setItem(`aurum_huid_${finalHuid}`, JSON.stringify(newRecord));
       if ($("huidInput")) $("huidInput").value = finalHuid;
     }
 
-    // Generate authentic cryptographic Keccak-256 Hash ID
-    const newHash = computeStageHash(newRecord, parentHash);
-    newRecord.recordHash = newHash;
-    newRecord.hashId = newHash;
-
     // Filter duplicate stage or push
     const filtered = currentHist.filter(h => Number(h.stage) !== stage.id);
     filtered.push(newRecord);
     filtered.sort((a, b) => Number(a.stage) - Number(b.stage));
 
+    activeStageScope = null;
     saveStoredHistory(batchId, filtered);
     localStorage.setItem("aurum_active_batch", batchId);
     renderTimeline(filtered);
@@ -1156,6 +1222,7 @@ async function loadHistory(batchId) {
     showToast("Please enter a valid Batch ID", true);
     return;
   }
+  activeStageScope = null;
   $("historyBatchId").value = batchId;
 
   // On-chain attempt
@@ -1229,12 +1296,12 @@ function playScanChime() {
 
 function extractHuidFromRaw(text) {
   if (!text) return "";
-  const str = String(text).trim();
+  const str = String(text).trim().replace(/\/+$/, "");
   try {
     if (str.includes("?")) {
       const u = new URL(str, window.location.href);
       const h = u.searchParams.get("huid");
-      if (h) return decodeURIComponent(h).trim();
+      if (h) return decodeURIComponent(h).trim().replace(/\/+$/, "");
     }
   } catch (_) {}
   if (str.toUpperCase().startsWith("HUID:")) {
@@ -1264,6 +1331,96 @@ function buildQrRecordFromSearchParams(params, fallbackHuid = "") {
   };
 }
 
+function buildBlockRecordFromSearchParams(params) {
+  const hash = (params.get("hash") || params.get("h") || "").trim();
+  if (!/^0x[0-9a-fA-F]{64}$/.test(hash)) return null;
+  const blockNum = Number(params.get("block") || params.get("blk") || 0);
+  const stageParam = params.get("s");
+  const stageIdx = stageParam !== null && stageParam !== ""
+    ? Number(stageParam)
+    : (blockNum >= 1 ? blockNum - 1 : 0);
+  const safeStage = Math.max(0, Math.min(6, Number.isFinite(stageIdx) ? stageIdx : 0));
+  const safeBlock = blockNum >= 1 ? blockNum : safeStage + 1;
+  return {
+    blockId: safeBlock,
+    batchId: params.get("batch") || params.get("b") || "GOLD-2026-001",
+    stage: safeStage,
+    weightGrams: Number(params.get("w") || 1000),
+    purityBps: Number(params.get("p") || 0),
+    location: params.get("l") || "Certified Supply Node",
+    referenceId: `REF-${safeBlock}`,
+    parentBlockId: safeStage,
+    timestamp: Number(params.get("t") || Math.floor(Date.now() / 1000)),
+    actor: params.get("a") || "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+    recordHash: hash
+  };
+}
+
+function findRecordByHashAnywhere(hashQuery) {
+  const q = String(hashQuery || "").trim().toLowerCase();
+  if (!q) return null;
+
+  const sources = [];
+  if (Array.isArray(currentBatchHistory) && currentBatchHistory.length > 0) {
+    sources.push(currentBatchHistory);
+  }
+  const batchKeys = Object.keys(localStorage).filter(k => k.startsWith("aurum_batch_"));
+  for (const k of batchKeys) {
+    try {
+      const arr = JSON.parse(localStorage.getItem(k) || "[]");
+      if (Array.isArray(arr) && arr.length > 0) sources.push(arr);
+    } catch (_) {}
+  }
+  sources.push(defaultDemoBatch);
+
+  for (const hist of sources) {
+    const found = hist.find(h =>
+      (h.recordHash && h.recordHash.toLowerCase() === q) ||
+      (h.hashId && h.hashId.toLowerCase() === q)
+    );
+    if (found) return found;
+  }
+  return null;
+}
+
+function resolveFullBatchHistory(batchId, fallbackRecord = null) {
+  if (batchId) {
+    const stored = getStoredHistory(batchId);
+    if (stored && stored.length > 0) return stored;
+    if (Array.isArray(currentBatchHistory) && currentBatchHistory.length > 0 && currentBatchHistory[0]?.batchId === batchId) {
+      return currentBatchHistory;
+    }
+    if (batchId === "GOLD-2026-001") {
+      return buildDefaultDemoBatch();
+    }
+  }
+  return fallbackRecord ? [fallbackRecord] : [];
+}
+
+function applyStageScopedView(batchId, upToStageIdx, fallbackRecord = null) {
+  const targetStage = Math.max(0, Math.min(6, Number(upToStageIdx ?? 0)));
+  const resolvedBatch = batchId || fallbackRecord?.batchId || "GOLD-2026-001";
+  const fullHist = resolveFullBatchHistory(resolvedBatch, fallbackRecord);
+  let scoped = fullHist.filter(h => Number(h.stage) <= targetStage);
+
+  if (fallbackRecord && !scoped.some(h => Number(h.stage) === Number(fallbackRecord.stage))) {
+    scoped = [...scoped, fallbackRecord].sort((a, b) => Number(a.stage) - Number(b.stage));
+  }
+
+  activeStageScope = fullHist.length > scoped.length
+    ? { batchId: resolvedBatch, maxStage: targetStage, fullCount: fullHist.length }
+    : null;
+
+  if ($("historyBatchId")) $("historyBatchId").value = resolvedBatch;
+  renderTimeline(scoped);
+  selectStage(targetStage, "qr-scan");
+
+  if (targetStage < 6) {
+    renderInitialVerifyResult();
+  }
+  return scoped;
+}
+
 function parseQrPayload(rawText) {
   const str = String(rawText || "").trim();
   if (!str) return { type: "unknown", raw: "" };
@@ -1275,14 +1432,24 @@ function parseQrPayload(rawText) {
       const hash = u.searchParams.get("hash") || u.searchParams.get("h");
       const batch = u.searchParams.get("batch") || u.searchParams.get("b");
       const block = u.searchParams.get("block") || u.searchParams.get("blk");
+      const stageParam = u.searchParams.get("s");
       const huid = u.searchParams.get("huid");
       if (huid) {
-        const cleanHuid = decodeURIComponent(huid).trim();
+        const cleanHuid = decodeURIComponent(huid).trim().replace(/\/+$/, "");
         const qrRecord = buildQrRecordFromSearchParams(u.searchParams, cleanHuid);
         return { type: "huid", huid: cleanHuid, hash: (hash || "").trim(), batch: batch || "", block: block || "", qrRecord };
       }
       if (hash) {
-        return { type: "block", hash: hash.trim(), batch: batch || "", block: block || "", huid: "" };
+        const qrBlockRecord = buildBlockRecordFromSearchParams(u.searchParams);
+        return {
+          type: "block",
+          hash: hash.trim(),
+          batch: batch || "",
+          block: block || "",
+          stage: stageParam !== null && stageParam !== "" ? Number(stageParam) : (Number(block) >= 1 ? Number(block) - 1 : null),
+          huid: "",
+          qrBlockRecord
+        };
       }
     }
   } catch (_) {}
@@ -1314,6 +1481,7 @@ function parseQrPayload(rawText) {
   if (str.toUpperCase().startsWith("GOLDBLOCK|")) {
     const parts = str.split("|");
     const huid = (parts[4] || "").trim();
+    const blockNum = Number(parts[2] || 0);
     if (huid) {
       return {
         type: "huid",
@@ -1327,6 +1495,7 @@ function parseQrPayload(rawText) {
       type: "block",
       batch: parts[1] || "",
       block: parts[2] || "",
+      stage: blockNum >= 1 ? blockNum - 1 : null,
       hash: (parts[3] || "").trim(),
       huid: ""
     };
@@ -1334,11 +1503,17 @@ function parseQrPayload(rawText) {
 
   // 4. Check raw 66-char 0x block hash
   if (/^0x[0-9a-fA-F]{64}$/.test(str)) {
-    return { type: "block", hash: str, batch: "", block: "", huid: "" };
+    return { type: "block", hash: str, batch: "", block: "", stage: null, huid: "" };
   }
 
   // 5. Fallback to HUID parsing
   return { type: "huid", huid: extractHuidFromRaw(str) };
+}
+
+function setActiveNavLink(targetHash) {
+  document.querySelectorAll(".nav-link").forEach(link => {
+    link.classList.toggle("active", link.getAttribute("href") === targetHash);
+  });
 }
 
 function onQrDetected(rawText, force = false) {
@@ -1358,17 +1533,19 @@ function onQrDetected(rawText, force = false) {
 
   const parsed = parseQrPayload(rawText);
   if (parsed.type === "block" && parsed.hash) {
-    showToast(`✓ Decoded Gold Block QR (${parsed.block ? `Block #${parsed.block}` : shortAddress(parsed.hash)})`, false, "QR Scanner Verified");
+    const matched = findRecordByHashAnywhere(parsed.hash) || parsed.qrBlockRecord;
+    const upToStageIdx = parsed.stage !== null && parsed.stage !== undefined && Number.isFinite(parsed.stage)
+      ? Number(parsed.stage)
+      : (matched ? Number(matched.stage) : (Number(parsed.block) >= 1 ? Number(parsed.block) - 1 : 0));
+    const batchId = parsed.batch || matched?.batchId || "GOLD-2026-001";
+
+    showToast(`✓ Scanned Stage ${upToStageIdx + 1} (Block #${upToStageIdx + 1}) QR — showing data up to Stage ${upToStageIdx + 1}`, false, "QR Scanner Verified");
     setTimeout(() => {
       closeScannerModal();
-      if (parsed.batch && (!currentBatchHistory || currentBatchHistory.length === 0)) {
-        const stored = getStoredHistory(parsed.batch);
-        if (stored && stored.length > 0) {
-          renderTimeline(stored);
-        }
-      }
+      applyStageScopedView(batchId, upToStageIdx, matched || null);
       if ($("hashVerifyInput")) $("hashVerifyInput").value = parsed.hash;
-      verifyHashID(parsed.hash);
+      verifyHashID(parsed.hash, parsed.qrBlockRecord || matched || null);
+      setActiveNavLink("#hash-verify-section");
       const hashSec = $("hash-verify-section");
       if (hashSec) hashSec.scrollIntoView({ behavior: "smooth" });
     }, 350);
@@ -1382,6 +1559,7 @@ function onQrDetected(rawText, force = false) {
     closeScannerModal();
     if ($("huidInput")) $("huidInput").value = huid;
     verifyHUID(huid, parsed.qrRecord || null);
+    setActiveNavLink("#verify-section");
     const verifySec = $("verify-section");
     if (verifySec) verifySec.scrollIntoView({ behavior: "smooth" });
   }, 350);
@@ -1536,19 +1714,27 @@ function simulateScanHuid(huid) {
   $("huidInput").value = huid;
   showToast(`📷 Scanned Hallmark QR: ${huid}`, false, "QR Code Detected");
   verifyHUID(huid);
+  setActiveNavLink("#verify-section");
   const verifySec = $("verify-section");
   if (verifySec) {
     verifySec.scrollIntoView({ behavior: "smooth" });
   }
 }
 
-window.simulateScanBlock = function(hash, blockId) {
+window.simulateScanBlock = function(hash, blockId, batchId = "", stageIdx = null) {
   if (!hash) return;
   playScanChime();
   closeBlockCertificateModal();
+  const matched = findRecordByHashAnywhere(hash);
+  const resolvedStage = stageIdx !== null && stageIdx !== undefined
+    ? Number(stageIdx)
+    : (matched ? Number(matched.stage) : (Number(blockId) >= 1 ? Number(blockId) - 1 : 0));
+  const resolvedBatch = batchId || matched?.batchId || "GOLD-2026-001";
+  applyStageScopedView(resolvedBatch, resolvedStage, matched || null);
   if ($("hashVerifyInput")) $("hashVerifyInput").value = hash;
-  showToast(`📷 Scanned Gold Block #${blockId || ""} QR: ${shortAddress(hash)}`, false, "Block QR Verified");
-  verifyHashID(hash);
+  showToast(`📷 Scanned Stage ${resolvedStage + 1} (Block #${resolvedStage + 1}) QR — showing data up to Stage ${resolvedStage + 1}`, false, "Block QR Verified");
+  verifyHashID(hash, matched || null);
+  setActiveNavLink("#hash-verify-section");
   const hashSec = $("hash-verify-section");
   if (hashSec) {
     hashSec.scrollIntoView({ behavior: "smooth" });
@@ -1598,12 +1784,18 @@ function buildBlockQrPayload(record) {
   }
   const hash = record.recordHash || computeStageHash(record);
   const batchId = record.batchId || "GOLD-2026-001";
-  const blockId = record.blockId || (Number(record.stage) + 1);
+  const stageIdx = Number(record.stage ?? 0);
+  const blockId = record.blockId || (stageIdx + 1);
   const baseUrl = getQrBaseUrl();
   const url = new URL(baseUrl);
   url.searchParams.set("hash", hash);
   url.searchParams.set("batch", batchId);
   url.searchParams.set("block", String(blockId));
+  url.searchParams.set("s", String(stageIdx));
+  if (record.weightGrams !== undefined) url.searchParams.set("w", String(record.weightGrams));
+  if (record.purityBps !== undefined) url.searchParams.set("p", String(record.purityBps));
+  if (record.location) url.searchParams.set("l", String(record.location).slice(0, 36));
+  if (record.timestamp) url.searchParams.set("t", String(record.timestamp));
   url.hash = "hash-verify-section";
   return url.toString();
 }
@@ -1841,7 +2033,7 @@ async function openBlockCertificateModalForRecord(record, parentHash = "0x000000
         closeBlockCertificateModal();
         simulateScanHuid(record.huid || record.referenceId);
       } else {
-        simulateScanBlock(record.recordHash, record.blockId);
+        simulateScanBlock(record.recordHash, record.blockId, record.batchId, record.stage);
       }
     });
   }
@@ -1853,7 +2045,7 @@ async function openBlockCertificateModalForRecord(record, parentHash = "0x000000
         closeBlockCertificateModal();
         simulateScanHuid(record.huid || record.referenceId);
       } else {
-        simulateScanBlock(record.recordHash, record.blockId);
+        simulateScanBlock(record.recordHash, record.blockId, record.batchId, record.stage);
       }
     });
   }
@@ -1874,12 +2066,13 @@ function closeBlockCertificateModal() {
 }
 
 async function verifyHUID(huidParam, qrRecord = null) {
-  const huid = (huidParam || $("huidInput").value || "").trim();
+  const huid = String(huidParam || $("huidInput")?.value || "").trim().replace(/\/+$/, "");
   if (!huid) {
     showToast("Please enter a Hallmark Unique ID (HUID)", true);
     return;
   }
-  $("huidInput").value = huid;
+  if ($("huidInput")) $("huidInput").value = huid;
+  const upperHuid = huid.toUpperCase();
 
   let verified = false;
   let record = null;
@@ -1894,10 +2087,12 @@ async function verifyHUID(huidParam, qrRecord = null) {
         record = {
           blockId: Number(raw.blockId ?? raw[0]),
           batchId: raw.batchId ?? raw[1],
+          stage: 6,
           weightGrams: Number(raw.weightGrams ?? raw[3]),
           purityBps: Number(raw.purityBps ?? raw[4]),
           location: raw.location ?? raw[5],
           referenceId: raw.referenceId ?? raw[6],
+          huid: raw.referenceId ?? raw[6],
           parentBlockId: Number(raw.parentBlockId ?? raw[8]),
           timestamp: Number(raw.timestamp ?? raw[9]),
           actor: raw.actor ?? raw[10],
@@ -1907,14 +2102,14 @@ async function verifyHUID(huidParam, qrRecord = null) {
     } catch (_) {}
   }
 
-  // Fallback demo & stored check
+  // Fallback demo & stored check (case-insensitive across all sources)
   if (!verified) {
-    // 1. Check direct HUID index
-    const direct = localStorage.getItem(`aurum_huid_${huid}`);
-    if (direct) {
+    // 1. Check direct HUID index in localStorage (case-insensitive key match)
+    const directKey = Object.keys(localStorage).find(k => k.toLowerCase() === `aurum_huid_${huid.toLowerCase()}`);
+    if (directKey) {
       try {
-        record = JSON.parse(direct);
-        verified = true;
+        record = JSON.parse(localStorage.getItem(directKey));
+        verified = Boolean(record);
       } catch (_) {}
     }
 
@@ -1924,7 +2119,11 @@ async function verifyHUID(huidParam, qrRecord = null) {
       for (const k of allKeys) {
         try {
           const hist = JSON.parse(localStorage.getItem(k) || "[]");
-          const found = hist.find(h => Number(h.stage) === 6 && (h.referenceId === huid || h.huid === huid));
+          const found = hist.find(h =>
+            Number(h.stage) === 6 &&
+            ((h.referenceId && h.referenceId.trim().toUpperCase() === upperHuid) ||
+             (h.huid && h.huid.trim().toUpperCase() === upperHuid))
+          );
           if (found) {
             verified = true;
             record = found;
@@ -1936,7 +2135,11 @@ async function verifyHUID(huidParam, qrRecord = null) {
 
     // 3. Check current in-memory batch history
     if (!verified && currentBatchHistory && currentBatchHistory.length > 0) {
-      const found = currentBatchHistory.find(h => Number(h.stage) === 6 && (h.referenceId === huid || h.huid === huid));
+      const found = currentBatchHistory.find(h =>
+        Number(h.stage) === 6 &&
+        ((h.referenceId && h.referenceId.trim().toUpperCase() === upperHuid) ||
+         (h.huid && h.huid.trim().toUpperCase() === upperHuid))
+      );
       if (found) {
         verified = true;
         record = found;
@@ -1944,19 +2147,34 @@ async function verifyHUID(huidParam, qrRecord = null) {
     }
 
     // 4. Check built-in official demo HUID (ensures QR scans on new devices/browsers always verify HUID-2026-0001)
-    if (!verified && huid === "HUID-2026-0001") {
+    if (!verified && upperHuid === "HUID-2026-0001") {
       record = buildDefaultDemoBatch()[6];
       verified = true;
     }
 
-    // 5. Check signed provenance payload embedded in a scanned HUID QR code
-    if (!verified && qrRecord && qrRecord.huid === huid && /^0x[0-9a-fA-F]{64}$/.test(String(qrRecord.recordHash || ""))) {
+    // 5. Check provenance payload embedded in a scanned HUID QR code
+    if (
+      !verified &&
+      qrRecord &&
+      String(qrRecord.huid || "").trim().toUpperCase() === upperHuid &&
+      /^0x[0-9a-fA-F]{64}$/.test(String(qrRecord.recordHash || ""))
+    ) {
       record = qrRecord;
       verified = true;
       try {
-        localStorage.setItem(`aurum_huid_${huid}`, JSON.stringify(record));
+        localStorage.setItem(`aurum_huid_${record.huid || huid}`, JSON.stringify(record));
       } catch (_) {}
     }
+  }
+
+  // Repair missing recordHash on legacy aurum_huid_* records if needed
+  if (verified && record && !record.recordHash) {
+    const batchHist = resolveFullBatchHistory(record.batchId);
+    const matchingStage7 = batchHist.find(h => Number(h.stage) === 6);
+    record.recordHash = matchingStage7?.recordHash || computeStageHash(record);
+    try {
+      localStorage.setItem(`aurum_huid_${record.huid || record.referenceId || huid}`, JSON.stringify(record));
+    } catch (_) {}
   }
 
   const container = $("verifyResult");
@@ -1977,7 +2195,7 @@ async function verifyHUID(huidParam, qrRecord = null) {
           </div>
         </div>
         <p style="color: var(--text-muted); font-size: 13px;">
-          The identifier <b>${huid}</b> has not completed Stage 7 final hallmark verification on the deployed smart contract. Do not accept this item without certified provenance.
+          The identifier <b>${escapeHtml(huid)}</b> has not completed Stage 7 final hallmark verification on the deployed smart contract. Do not accept this item without certified provenance.
         </p>
       </div>
     `;
@@ -1985,12 +2203,24 @@ async function verifyHUID(huidParam, qrRecord = null) {
     return;
   }
 
+  // Sync upper dashboard (Sticky HUD, Hero Telemetry, 3D scene, and Timeline) to the verified HUID batch & Stage 7
+  activeStageScope = null;
+  const fullHistory = resolveFullBatchHistory(record.batchId, record);
+  const syncedHistory = fullHistory.some(h => Number(h.stage) === 6)
+    ? fullHistory
+    : [...fullHistory, { ...record, stage: 6 }].sort((a, b) => Number(a.stage) - Number(b.stage));
+  if ($("historyBatchId") && record.batchId) {
+    $("historyBatchId").value = record.batchId;
+  }
+  renderTimeline(syncedHistory);
+  selectStage(6, "verify");
+
   // RENDER THE WORLD-CLASS LUXURY CERTIFICATE
   const verifiedAtMs = recordBlockVerificationTime(record);
   const formattedVerifiedDate = formatBlockTimestamp(verifiedAtMs);
   const formattedRecordedDate = formatBlockTimestamp(record.timestamp);
   const purityPct = ((record.purityBps || 9950) / 100).toFixed(2);
-  const qrSvg = await generateCrispSVGQR(huid, record);
+  const qrSvg = await generateCrispSVGQR(record.huid || record.referenceId || huid, record);
 
   const isCertOnly = document.body.classList.contains("cert-only-view");
   container.innerHTML = `
@@ -2301,7 +2531,7 @@ function clearHashInput() {
   showToast("Hash verification input cleared.");
 }
 
-async function verifyHashID(hashInputParam) {
+async function verifyHashID(hashInputParam, qrBlockRecord = null) {
   const inputEl = $("hashVerifyInput");
   const rawHash = (hashInputParam || inputEl?.value || "").trim();
 
@@ -2357,6 +2587,11 @@ async function verifyHashID(hashInputParam) {
         parentHash = defaultDemoBatch[idx - 1].recordHash;
       }
     }
+  }
+
+  // Fallback to scanned QR block record if hash matches
+  if (!foundRecord && qrBlockRecord && qrBlockRecord.recordHash && qrBlockRecord.recordHash.toLowerCase() === cleanQuery) {
+    foundRecord = qrBlockRecord;
   }
 
   const isHexFormat = /^0x[0-9a-fA-F]{64}$/.test(rawHash);
@@ -2767,6 +3002,8 @@ function setupApp() {
     const urlParams = new URLSearchParams(window.location.search);
     const paramHash = urlParams.get("hash") || urlParams.get("h");
     const paramBatch = urlParams.get("batch") || urlParams.get("b");
+    const paramBlock = urlParams.get("block") || urlParams.get("blk");
+    const paramStage = urlParams.get("s");
     const paramHuid = urlParams.get("huid");
 
     if (paramHuid) {
@@ -2774,18 +3011,20 @@ function setupApp() {
       const qrRecord = buildQrRecordFromSearchParams(urlParams, paramHuid);
       if ($("huidInput")) $("huidInput").value = paramHuid;
       verifyHUID(paramHuid, qrRecord);
+      setActiveNavLink("#verify-section");
       window.scrollTo({ top: 0, behavior: "instant" });
     } else if (paramHash) {
-      if (paramBatch && (!currentBatchHistory || currentBatchHistory.length === 0)) {
-        const stored = getStoredHistory(paramBatch);
-        if (stored && stored.length > 0) {
-          renderTimeline(stored);
-        } else if (paramBatch === "GOLD-2026-001") {
-          renderTimeline(buildDefaultDemoBatch());
-        }
-      }
+      const qrBlockRecord = buildBlockRecordFromSearchParams(urlParams);
+      const matched = findRecordByHashAnywhere(paramHash) || qrBlockRecord;
+      const upToStageIdx = paramStage !== null && paramStage !== ""
+        ? Number(paramStage)
+        : (Number(paramBlock) >= 1 ? Number(paramBlock) - 1 : (matched ? Number(matched.stage) : 0));
+      const resolvedBatch = paramBatch || matched?.batchId || "GOLD-2026-001";
+
+      applyStageScopedView(resolvedBatch, upToStageIdx, matched || null);
       if ($("hashVerifyInput")) $("hashVerifyInput").value = paramHash;
-      verifyHashID(paramHash);
+      verifyHashID(paramHash, qrBlockRecord || matched || null);
+      setActiveNavLink("#hash-verify-section");
       setTimeout(() => {
         const hashSec = $("hash-verify-section");
         if (hashSec) hashSec.scrollIntoView({ behavior: "smooth" });
@@ -2793,7 +3032,7 @@ function setupApp() {
     }
   } catch (_) {}
 
-  // Nav link active state toggle
+  // Nav link active state toggle + scroll spy
   document.querySelectorAll(".nav-link").forEach(link => {
     link.addEventListener("click", () => {
       document.querySelectorAll(".nav-link").forEach(l => l.classList.remove("active"));
@@ -2801,8 +3040,25 @@ function setupApp() {
     });
   });
 
+  if (typeof IntersectionObserver !== "undefined") {
+    const sectionIds = ["lifecycle-section", "register-section", "verify-section", "fraud-section", "hash-verify-section"];
+    const observer = new IntersectionObserver((entries) => {
+      const visible = entries
+        .filter(e => e.isIntersecting)
+        .sort((a, b) => b.intersectionRatio - a.intersectionRatio)[0];
+      if (visible && visible.target && visible.target.id) {
+        setActiveNavLink(`#${visible.target.id}`);
+      }
+    }, { rootMargin: "-25% 0px -55% 0px", threshold: [0.1, 0.4] });
+    sectionIds.forEach(id => {
+      const el = $(id);
+      if (el) observer.observe(el);
+    });
+  }
+
   // Quick Demo Batch Button: Only populate and load data when clicked!
   $("quickDemoBtn").addEventListener("click", () => {
+    activeStageScope = null;
     const freshDemoBatch = buildDefaultDemoBatch();
     saveStoredHistory("GOLD-2026-001", freshDemoBatch);
     localStorage.setItem("aurum_active_batch", "GOLD-2026-001");
@@ -2824,6 +3080,7 @@ function setupApp() {
   const resetBtn = $("resetDemoStorageBtn");
   if (resetBtn) {
     resetBtn.addEventListener("click", () => {
+      activeStageScope = null;
       const keys = Object.keys(localStorage).filter(k => k.startsWith("aurum_"));
       keys.forEach(k => {
         if (k !== "aurum_theme") localStorage.removeItem(k);

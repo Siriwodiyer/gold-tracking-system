@@ -11,7 +11,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800;900&family=Outfit:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
   
-  <link rel="stylesheet" href="styles.css?v=5" />
+  <link rel="stylesheet" href="styles.css?v=6" />
 </head>
 <body>
   <!-- Ambient background glow elements -->
@@ -155,7 +155,7 @@
               <div class="telem-card">
                 <span class="telem-label">Certified Purity</span>
                 <div class="telem-val gold-accent" id="heroPurityVal">— <small>%</small></div>
-                <span class="telem-sub">24 Karat Fine Gold</span>
+                <span class="telem-sub" id="heroPuritySub">24 Karat Fine Gold</span>
               </div>
               <div class="telem-card">
                 <span class="telem-label">Chain Custody</span>
@@ -189,7 +189,7 @@
               <div class="mass-progress-track">
                 <div class="mass-progress-fill" id="massProgressFill" style="width: 0%;"></div>
               </div>
-              <div class="mass-legend">
+              <div class="mass-legend" id="massLegend">
                 <span>● Ore: —</span>
                 <span>● Refined: —</span>
                 <span>● Melted: —</span>
@@ -578,6 +578,6 @@
   <!-- 3D Scene Controller -->
   <script src="three-scene.js"></script>
   <!-- Main Application Logic -->
-  <script src="app.js?v=6"></script>
+  <script src="app.js?v=7"></script>
 </body>
 </html>
