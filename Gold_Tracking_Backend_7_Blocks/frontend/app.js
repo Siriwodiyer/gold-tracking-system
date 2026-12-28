@@ -2027,9 +2027,6 @@ async function openBlockCertificateModalForRecord(record, parentHash = "0x000000
           <div class="qr-frame" id="blockCertQrFrame" title="Valid scannable QR Code for Block #${record.blockId}">
             ${qrMarkup}
           </div>
-          <button type="button" class="qr-scan-test-btn" id="blockCertTestScanBtn">
-            <span>📷</span> Test In-App Scan
-          </button>
           <span class="qr-caption">SCAN TO VERIFY BLOCK #${record.blockId}</span>
         </div>
       </div>
@@ -2046,17 +2043,6 @@ async function openBlockCertificateModalForRecord(record, parentHash = "0x000000
     </div>
   `;
 
-  const testBtn = $("blockCertTestScanBtn");
-  if (testBtn) {
-    testBtn.addEventListener("click", () => {
-      if (Number(record.stage) === 6 && (record.huid || record.referenceId)) {
-        closeBlockCertificateModal();
-        simulateScanHuid(record.huid || record.referenceId);
-      } else {
-        simulateScanBlock(record.recordHash, record.blockId, record.batchId, record.stage);
-      }
-    });
-  }
   const qrFrame = $("blockCertQrFrame");
   if (qrFrame) {
     qrFrame.style.cursor = "pointer";
@@ -2308,12 +2294,9 @@ async function verifyHUID(huidParam, qrRecord = null) {
         </div>
 
         <div class="cert-qr-pane">
-          <div class="qr-frame" id="certQrFrame" title="Real scannable QR Code. Scan with your phone or click to simulate scan.">
+          <div class="qr-frame" id="certQrFrame" title="Real scannable QR Code. Scan with your phone.">
             ${qrSvg}
           </div>
-          <button type="button" class="qr-scan-test-btn" id="certTestScanBtn">
-            <span>📷</span> Test In-App Scan
-          </button>
           <span class="qr-caption">SCAN TO VERIFY ON BLOCKCHAIN</span>
         </div>
       </div>
@@ -2330,11 +2313,7 @@ async function verifyHUID(huidParam, qrRecord = null) {
     </div>
   `;
 
-  // Attach test scan and QR download actions
-  const testBtn = $("certTestScanBtn");
-  if (testBtn) {
-    testBtn.addEventListener("click", () => simulateScanHuid(huid));
-  }
+  // Attach QR click and download actions
   const certFrame = $("certQrFrame");
   if (certFrame) {
     certFrame.style.cursor = "pointer";
@@ -2993,11 +2972,6 @@ function setupApp() {
       closeScannerModal();
       simulateScanHuid("HUID-2026-0001");
     });
-  }
-
-  const quickScanDemo = $("quickScanDemoBtn");
-  if (quickScanDemo) {
-    quickScanDemo.addEventListener("click", () => simulateScanHuid("HUID-2026-0001"));
   }
 
   // Drag and drop onto scanner viewport
