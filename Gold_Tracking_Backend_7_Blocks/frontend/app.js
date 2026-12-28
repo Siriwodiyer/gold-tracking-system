@@ -609,6 +609,8 @@ function selectStage(index, source = "manual") {
   updateStageHashBanner(index, currentBatchHistory);
 }
 
+const sessionFormValues = {};
+
 function renderForm() {
   const stage = stages[selectedStage];
   const form = $("stageForm");
@@ -616,12 +618,12 @@ function renderForm() {
 
   form.innerHTML = stage.fields.map(key => {
     const [label, type, placeholder, unit] = fieldMeta[key];
-    const saved = localStorage.getItem(`aurum_field_${key}`) || "";
+    const saved = sessionFormValues[key] || "";
     return `
       <div class="form-field">
         <label for="${key}">${label}</label>
         <div class="input-affix-group">
-          <input id="${key}" type="${type}" step="any" placeholder="${placeholder}" value="${saved}">
+          <input id="${key}" type="${type}" step="any" placeholder="${placeholder}" value="${escapeHtml(saved)}">
           ${unit ? `<span class="input-unit">${unit}</span>` : ""}
         </div>
       </div>
@@ -1089,7 +1091,9 @@ async function submitStage(event) {
   stage.fields.forEach(key => {
     const el = $(key);
     values[key] = el ? el.value.trim() : "";
-    localStorage.setItem(`aurum_field_${key}`, values[key]);
+    if (key === "batchId" && values[key]) {
+      sessionFormValues.batchId = values[key];
+    }
   });
 
   const batchId = values.batchId || $("historyBatchId").value || "GOLD-2026-001";
@@ -2795,18 +2799,20 @@ function setupApp() {
   renderStageSelector();
   migrateStaleDemoTimestamps();
 
-  // Initial Load: Check if user already had an active batch; otherwise start completely clean
-  const savedActiveBatch = localStorage.getItem("aurum_active_batch");
-  if (savedActiveBatch && getStoredHistory(savedActiveBatch).length > 0) {
-    loadHistory(savedActiveBatch);
-  } else {
-    // Start with clean initial state: NO pre-populated demo data
-    renderTimeline([]);
-    selectStage(0);
-    renderInitialVerifyResult();
-    renderInitialHashVerifyResult();
-    renderHashSampleButtons();
-  }
+  // Clear any legacy saved form field inputs so the website always opens with zero pre-entered data
+  Object.keys(localStorage)
+    .filter(k => k.startsWith("aurum_field_"))
+    .forEach(k => localStorage.removeItem(k));
+
+  // Always start clean on initial page entry (no auto-loaded batch or pre-filled inputs)
+  if ($("historyBatchId")) $("historyBatchId").value = "";
+  if ($("huidInput")) $("huidInput").value = "";
+  if ($("hashVerifyInput")) $("hashVerifyInput").value = "";
+  renderTimeline([]);
+  selectStage(0);
+  renderInitialVerifyResult();
+  renderInitialHashVerifyResult();
+  renderHashSampleButtons();
 
   // Contract Address Cache (if element present)
   if ($("contractAddress")) {
@@ -3081,6 +3087,7 @@ function setupApp() {
   if (resetBtn) {
     resetBtn.addEventListener("click", () => {
       activeStageScope = null;
+      Object.keys(sessionFormValues).forEach(k => delete sessionFormValues[k]);
       const keys = Object.keys(localStorage).filter(k => k.startsWith("aurum_"));
       keys.forEach(k => {
         if (k !== "aurum_theme") localStorage.removeItem(k);
