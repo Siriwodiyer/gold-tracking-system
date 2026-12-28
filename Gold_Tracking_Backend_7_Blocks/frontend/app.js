@@ -1055,6 +1055,10 @@ async function connectWallet() {
     showToast("MetaMask not found. Operating in Standalone Web3 Prototype Mode.", false, "MetaMask Info");
     return;
   }
+  if (typeof ethers === "undefined") {
+    showToast("Ethers.js library is unavailable. Operating in Standalone Prototype Mode.", true, "Web3 Unavailable");
+    return;
+  }
   try {
     provider = new ethers.BrowserProvider(window.ethereum);
     await provider.send("eth_requestAccounts", []);
@@ -1062,9 +1066,20 @@ async function connectWallet() {
     const address = await signer.getAddress();
     const network = await provider.getNetwork();
 
-    $("connectBtnText").textContent = shortAddress(address);
-    $("networkPill").innerHTML = `<span class="dot-network"></span> Chain ID: ${network.chainId} (${network.name})`;
-    
+    if ($("connectBtnText")) $("connectBtnText").textContent = shortAddress(address);
+    const connectBtn = $("connectBtn");
+    if (connectBtn) {
+      connectBtn.title = `Connected: ${address} • Chain ID: ${network.chainId} (${network.name})`;
+      const dot = connectBtn.querySelector(".wallet-dot");
+      if (dot) {
+        dot.style.background = "var(--success)";
+        dot.style.boxShadow = "0 0 8px var(--success)";
+      }
+    }
+    if ($("networkPill")) {
+      $("networkPill").innerHTML = `<span class="dot-network"></span> Chain ID: ${network.chainId} (${network.name})`;
+    }
+
     await loadContract();
     showToast(`Connected: ${shortAddress(address)} on Chain ${network.chainId}`, false, "Wallet Connected");
   } catch (error) {
@@ -1073,8 +1088,9 @@ async function connectWallet() {
 }
 
 async function loadContract() {
-  const address = $("contractAddress").value.trim();
-  if (!signer || !ethers.isAddress(address)) return false;
+  const inputEl = $("contractAddress");
+  const address = (inputEl ? inputEl.value : (localStorage.getItem("aurum_contract_addr") || "")).trim();
+  if (!signer || typeof ethers === "undefined" || !ethers.isAddress(address)) return false;
   contract = new ethers.Contract(address, ABI, signer);
   localStorage.setItem("aurum_contract_addr", address);
   return true;
